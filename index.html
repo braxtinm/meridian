@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Meridian</title>
-<meta name="claude:search" content="An iPhone home-screen dashboard prototype for a personal life app: a three-part progress ring shows how much of the day is done, with cards for medications, water, steps, workouts, spending, habits, mood and a daily quote. Tap cards to log things, rearrange or hide them, and switch between frosted-glass light and dark themes. A personal OS, habit tracker and life planner rolled into one.">
+<meta name="claude:search" content="An iPhone home-screen dashboard prototype for a personal life app: a progress circle shows how much of the day is done, with cards for medications, water, steps, workouts, spending, habits, mood and a daily quote. Tap cards to log things, rearrange or hide them, and switch between frosted-glass light and dark themes. A personal OS, habit tracker and life planner rolled into one.">
 <meta name="description" content="Meridian — a private, offline-first personal dashboard.">
 <meta name="theme-color" content="#080A10" id="themeColor">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -44,10 +44,8 @@
   <section class="hero g" id="hero" aria-labelledby="heroTitle">
     <div class="tri-wrap">
       <svg class="tri" viewBox="0 0 160 160" aria-hidden="true">
-        <path class="tri-t" id="trT0"/><path class="tri-t" id="trT1"/><path class="tri-t" id="trT2"/>
-        <path class="tri-f" id="trF0" pathLength="100" style="stroke:var(--teal)"/>
-        <path class="tri-f" id="trF1" pathLength="100" style="stroke:var(--vio)"/>
-        <path class="tri-f" id="trF2" pathLength="100" style="stroke:var(--amb)"/>
+        <circle class="tri-t" cx="80" cy="80" r="66"/>
+        <circle class="tri-f" id="dayRing" cx="80" cy="80" r="66" pathLength="100" transform="rotate(-90 80 80)"/>
       </svg>
       <div class="tri-label"><span class="pct num" id="dayPct">0%</span><small>of today</small></div>
     </div>

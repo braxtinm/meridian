@@ -77,9 +77,9 @@ button{appearance:none;border:0;background:none;padding:0;cursor:pointer}
 .hero{display:flex;align-items:center;gap:18px;padding:16px 18px 16px 12px;margin-bottom:14px;position:relative;overflow:hidden}
 .tri-wrap{position:relative;width:150px;height:150px;flex-shrink:0;margin-left:6px}
 .tri{width:150px;height:150px;display:block}
-.tri path{fill:none;stroke-width:11;stroke-linecap:round}
+.tri circle{fill:none;stroke-width:12;stroke-linecap:round}
 .tri-t{stroke:var(--line)}
-.tri-f{stroke-dasharray:100 100;stroke-dashoffset:100;transition:stroke-dashoffset 1s var(--ease)}
+.tri-f{stroke:var(--teal);stroke-dasharray:100 100;stroke-dashoffset:100;transition:stroke-dashoffset 1s var(--ease)}
 .tri-label{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
 .tri-label .pct{font-size:32px;font-weight:600;line-height:1}
 .tri-label small{font-size:12px;font-weight:500;color:var(--sub);margin-top:4px}
@@ -242,6 +242,9 @@ button{appearance:none;border:0;background:none;padding:0;cursor:pointer}
 .colors button.sel{border-color:var(--tx)}
 .trk-row{display:flex;align-items:center;gap:10px}
 .trk-row .btn{min-width:52px}
+.cups{display:flex;flex-wrap:wrap;gap:5px;margin:-4px 0 12px}
+.cups i{width:12px;height:16px;border-radius:2px 2px 5px 5px;border:1.5px solid var(--sky);opacity:.55}
+.cups i.on{background:var(--sky);opacity:1}
 /* build 2: setup, settings, empty states */
 .empty{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
 .empty p{margin:0}

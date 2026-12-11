@@ -1,5 +1,5 @@
 // Offline-first service worker: app shell is precached; fonts cached on first use; weather is network-first.
-const VERSION = 'meridian-3';
+const VERSION = 'meridian-4';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icons/mark-v2.svg', 'icons/touch-v2.png', 'icons/icon-v2-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
