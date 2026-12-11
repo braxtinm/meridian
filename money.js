@@ -216,7 +216,7 @@ function activity() {
   return card(`${chead('Reports')}<div class="field"><label>Weekly spending · 8 weeks</label>${barChart(wk, weeks.map((w) => fmtD(w, { month: 'numeric', day: 'numeric' })), { fmt: money0, color: 'var(--amb)' })}</div>
       <div class="field" style="margin:0"><label>Monthly spending · 6 months</label>${barChart(mv, months.map((m) => monthName(m, { month: 'short' })), { fmt: money0, color: 'var(--sky)', goal: S.goals.monthly })}</div>`)
     + card(`${chead('Bank statement')}<p class="sub" style="margin:0 0 12px">Download your transactions as a CSV file from your bank’s website or app, then import it here. It’s read on this phone only.</p>
-      <label class="btn soft press" style="width:100%">Import bank file (CSV)<input id="csvFile" type="file" accept=".csv,text/csv,text/plain" class="sr"></label>`)
+      <label class="btn soft press" style="width:100%">Import bank file<input id="csvFile" type="file" accept=".csv,.ofx,.qfx,.txt,text/csv,text/plain,application/x-ofx" class="sr"></label>`)
     + card(`${chead('Transactions', `<span class="sub">${xs.length}</span>`)}<div class="sheet-actions" style="margin:0 0 10px"><button class="btn soft press" data-act="sheet" data-arg="income">+ Income</button><button class="btn primary press" data-act="sheet" data-arg="expense">+ Expense</button></div>${list || '<p class="sub" style="margin:0">No transactions this month.</p>'}`);
 }
 function billsPage() {
@@ -266,14 +266,36 @@ function toDate(v) {
   const t = Date.parse(v); return isNaN(t) ? null : dkey(new Date(t));
 }
 const amtOf = (v) => { if (!v) return NaN; const neg = /^\(.*\)$/.test(v.trim()) || /-/.test(v); const n = parseFloat(v.replace(/[^0-9.]/g, '')); return isNaN(n) ? NaN : neg ? -n : n; };
+// OFX / QFX (Quicken / Money download)
+function parseOFX(text) {
+  return [...text.matchAll(/<STMTTRN>([\s\S]*?)(?=<\/STMTTRN>|<STMTTRN>|<\/BANKTRANLIST>)/gi)].map(([, b]) => {
+    const g = (t) => (b.match(new RegExp(`<${t}>([^<\r\n]*)`, 'i')) || [])[1]?.trim();
+    const d = g('DTPOSTED') || g('DTUSER') || '';
+    return { date: /^\d{8}/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : null, label: (g('NAME') || g('MEMO') || 'Bank transaction').replace(/&amp;/g, '&').slice(0, 60), amt: parseFloat(g('TRNAMT')) };
+  }).filter((x) => x.date && !isNaN(x.amt) && x.amt !== 0);
+}
+// CSV with no header row: find the date, amount and description columns from the values
+function guessCols(rows) {
+  const n = Math.max(...rows.map((r) => r.length)), body = rows.slice(0, 40), score = (f) => Array.from({ length: n }, (_, i) => body.filter((r) => f(r[i] || '')).length);
+  const ds = score((v) => /^\d{1,4}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(v.trim())), di = ds.indexOf(Math.max(...ds));
+  if (ds[di] < body.length / 2) return null;
+  const as = score((v) => /^[-+(]?\$?[\d,]*\.\d{2}\)?$/.test(v.trim())); as[di] = -1;
+  const ai = as.indexOf(Math.max(...as)); if (as[ai] < body.length / 2) return null;
+  const ls = score((v) => /[a-z]{3}/i.test(v)).map((c, i) => (i === di || i === ai ? -1 : c + sum(body.map((r) => (r[i] || '').length)) / 1000));
+  return { di, ai, li: ls.indexOf(Math.max(...ls)) };
+}
 export function parseBank(text) {
-  const rows = splitCSV(text); if (rows.length < 2) return [];
-  const hi = rows.findIndex((r) => r.some((c) => /date/i.test(c)) && r.some((c) => /amount|debit|credit|withdraw|deposit/i.test(c)));
-  if (hi < 0) return [];
+  if (/<STMTTRN>/i.test(text)) return parseOFX(text);
+  const rows = splitCSV(text); if (!rows.length) return [];
+  const hi = rows.slice(0, 15).findIndex((r) => r.some((c) => /date/i.test(c)) && r.some((c) => /amount|debit|credit|withdraw|deposit|payment|money|paid/i.test(c)));
+  if (hi < 0) {
+    const g = guessCols(rows); if (!g) return [];
+    return rows.map((r) => ({ date: toDate(r[g.di]), label: (r[g.li] || 'Bank transaction').replace(/\s+/g, ' ').slice(0, 60), amt: amtOf(r[g.ai]) })).filter((x) => x.date && !isNaN(x.amt) && x.amt !== 0);
+  }
   const h = rows[hi].map((c) => c.toLowerCase()), col = (re, not) => h.findIndex((c) => re.test(c) && !(not && not.test(c)));
   const di = col(/date/, /post/) >= 0 ? col(/date/, /post/) : col(/date/);
   const li = [col(/desc/), col(/payee|merchant|name/), col(/memo|detail|narrative/)].find((i) => i >= 0);
-  const ai = col(/^amount|amount$|^amt/), dr = col(/debit|withdraw/), cr = col(/credit|deposit/);
+  const ai = col(/amount|^amt/, /balance/), dr = col(/debit|withdraw|payment|money out|paid out/), cr = col(/credit|deposit|money in|paid in/);
   return rows.slice(hi + 1).map((r) => {
     const date = toDate(r[di]); let amt = NaN;
     if (ai >= 0 && r[ai]) amt = amtOf(r[ai]);
@@ -289,7 +311,7 @@ const isDup = (x) => st().tx.some((t) => t.date === x.date && Math.abs(t.amt - M
 document.addEventListener('change', async (e) => {
   if (e.target.id !== 'csvFile' || !e.target.files[0]) return;
   const f = e.target.files[0];
-  try { const rows = parseBank(await f.text()); if (!rows.length) { api.toast('Couldn’t find dates and amounts in that file'); } else { imp = { rows, flip: false, name: f.name }; api.openSheet('bankImport'); } }
+  try { const rows = parseBank(await f.text()); if (!rows.length) { api.openSheet('bankHelp'); } else { imp = { rows, flip: false, name: f.name }; api.openSheet('bankImport'); } }
   catch (err) { api.toast('Couldn’t read that file'); }
   e.target.value = '';
 });
@@ -313,3 +335,6 @@ ACTS.bankDo = () => {
   });
   imp = null; api.closeSheet(); api.toast(`${n} transactions imported`);
 };
+SHEETS.bankHelp = () => `${api.title('Couldn’t read that file')}<p class="note">Meridian looks for a date, a description and an amount on each line.</p>
+  <ol class="steps"><li>In your bank’s download screen, pick <b>CSV</b> (or <b>OFX / QFX / Quicken</b>).</li><li>Don’t pick PDF or Excel (.xlsx).</li><li>Try again with the new file.</li></ol>
+  <div class="sheet-actions"><button class="btn primary" data-act="closeSheet">OK</button></div>`;
