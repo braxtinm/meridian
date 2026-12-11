@@ -4,17 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Meridian</title>
-<meta name="claude:search" content="An iPhone home-screen dashboard prototype for a personal life app: a 3D orb shows how much of the day is done, with cards for medications, water, steps, workouts, spending, habits, mood and a daily quote. Tap cards to log things, rearrange or hide them, and switch between frosted-glass light and dark themes. A personal OS, habit tracker and life planner rolled into one.">
+<meta name="claude:search" content="An iPhone home-screen dashboard prototype for a personal life app: a three-part progress ring shows how much of the day is done, with cards for medications, water, steps, workouts, spending, habits, mood and a daily quote. Tap cards to log things, rearrange or hide them, and switch between frosted-glass light and dark themes. A personal OS, habit tracker and life planner rolled into one.">
 <meta name="description" content="Meridian — a private, offline-first personal dashboard.">
-<meta name="theme-color" content="#080A10" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#ECEFF5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#080A10" id="themeColor">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Meridian">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/touch-v2.png">
+<link rel="icon" href="icons/mark-v2.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600&display=swap">
@@ -42,22 +41,32 @@
   <button class="wx g press" id="wxBtn" aria-expanded="false" aria-controls="wxHours"></button>
   <div class="wx-hours" id="wxHours" hidden></div>
 
-  <section class="hero g" aria-labelledby="heroTitle">
-    <div class="orb-wrap">
-      <canvas id="orb" width="312" height="312" aria-hidden="true"></canvas>
-      <div class="orb-label"><span class="pct num" id="dayPct">0%</span><small>Today</small></div>
+  <section class="hero g" id="hero" aria-labelledby="heroTitle">
+    <div class="tri-wrap">
+      <svg class="tri" viewBox="0 0 160 160" aria-hidden="true">
+        <path class="tri-t" id="trT0"/><path class="tri-t" id="trT1"/><path class="tri-t" id="trT2"/>
+        <path class="tri-f" id="trF0" pathLength="100" style="stroke:var(--teal)"/>
+        <path class="tri-f" id="trF1" pathLength="100" style="stroke:var(--vio)"/>
+        <path class="tri-f" id="trF2" pathLength="100" style="stroke:var(--amb)"/>
+      </svg>
+      <div class="tri-label"><span class="pct num" id="dayPct">0%</span><small>of today</small></div>
     </div>
     <div class="legend">
       <div class="head" id="heroTitle"><b id="doneCount">0 of 0</b> daily goals complete</div>
-      <div class="lg-row"><span>Body</span><span id="lgBodyT">0%</span><div class="track"><div class="fill" id="lgBody" style="background:var(--teal)"></div></div></div>
-      <div class="lg-row"><span>Mind &amp; habits</span><span id="lgMindT">0%</span><div class="track"><div class="fill" id="lgMind" style="background:var(--vio)"></div></div></div>
-      <div class="lg-row"><span>Money</span><span id="lgMoneyT">$0 left</span><div class="track"><div class="fill" id="lgMoney" style="background:var(--amb)"></div></div></div>
+      <div class="lg-row"><span><i class="dot" style="background:var(--teal)"></i>Body</span><span id="lgBodyT">0%</span></div>
+      <div class="lg-row"><span><i class="dot" style="background:var(--vio)"></i>Mind &amp; habits</span><span id="lgMindT">0%</span></div>
+      <div class="lg-row"><span><i class="dot" style="background:var(--amb)"></i>Money</span><span id="lgMoneyT">$0 left</span></div>
     </div>
   </section>
 
   <div class="edit-bar g" id="editBar" hidden>
-    <div><b style="font-size:15px">Arrange your dashboard</b><div class="sub">Move cards up or down, or hide them.</div></div>
-    <button class="btn primary press" id="editDone">Done</button>
+    <div class="eb-top"><div><b style="font-size:15px">Edit your dashboard</b><div class="sub">Move, remove or add cards.</div></div>
+      <button class="btn primary press" id="editDone">Done</button></div>
+    <div class="chips">
+      <button class="chip press" data-act="toggleTop" data-arg="weather" id="tgWeather">Weather</button>
+      <button class="chip press" data-act="toggleTop" data-arg="today" id="tgToday">Daily goals</button>
+      <button class="chip press" data-act="sheet" data-arg="addCard">+ Add card</button>
+    </div>
   </div>
 
   <main id="widgets" aria-label="Dashboard"></main>
