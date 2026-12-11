@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Meridian</title>
+<meta name="claude:search" content="An iPhone home-screen dashboard prototype for a personal life app: a 3D orb shows how much of the day is done, with cards for medications, water, steps, workouts, spending, habits, mood and a daily quote. Tap cards to log things, rearrange or hide them, and switch between frosted-glass light and dark themes. A personal OS, habit tracker and life planner rolled into one.">
+<meta name="description" content="Meridian — a private, offline-first personal dashboard.">
+<meta name="theme-color" content="#080A10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ECEFF5" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Meridian">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="ambient" aria-hidden="true"><i class="a1"></i><i class="a2"></i><i class="a3"></i></div>
+
+<div class="app">
+  <header class="top">
+    <div class="hello">
+      <div class="eyebrow" id="dateLine">—</div>
+      <h1 id="greeting">Good morning</h1>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn g press" id="editBtn" aria-label="Customize dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+      </button>
+      <button class="icon-btn g press" id="themeBtn" aria-label="Switch to light mode">
+        <svg id="themeIco" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg>
+      </button>
+    </div>
+  </header>
+
+  <button class="wx g press" id="wxBtn" aria-expanded="false" aria-controls="wxHours"></button>
+  <div class="wx-hours" id="wxHours" hidden></div>
+
+  <section class="hero g" aria-labelledby="heroTitle">
+    <div class="orb-wrap">
+      <canvas id="orb" width="312" height="312" aria-hidden="true"></canvas>
+      <div class="orb-label"><span class="pct num" id="dayPct">0%</span><small>Today</small></div>
+    </div>
+    <div class="legend">
+      <div class="head" id="heroTitle"><b id="doneCount">0 of 0</b> daily goals complete</div>
+      <div class="lg-row"><span>Body</span><span id="lgBodyT">0%</span><div class="track"><div class="fill" id="lgBody" style="background:var(--teal)"></div></div></div>
+      <div class="lg-row"><span>Mind &amp; habits</span><span id="lgMindT">0%</span><div class="track"><div class="fill" id="lgMind" style="background:var(--vio)"></div></div></div>
+      <div class="lg-row"><span>Money</span><span id="lgMoneyT">$0 left</span><div class="track"><div class="fill" id="lgMoney" style="background:var(--amb)"></div></div></div>
+    </div>
+  </section>
+
+  <div class="edit-bar g" id="editBar" hidden>
+    <div><b style="font-size:15px">Arrange your dashboard</b><div class="sub">Move cards up or down, or hide them.</div></div>
+    <button class="btn primary press" id="editDone">Done</button>
+  </div>
+
+  <main id="widgets" aria-label="Dashboard"></main>
+
+  <p class="proto">Prototype · sample data · everything you change is saved on this device only.<br>
+    <button class="ghost" id="resetBtn">Reset prototype data</button></p>
+</div>
+
+<nav class="tabbar g" aria-label="Sections">
+  <button class="tab" aria-current="page" data-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5 12 3.5l8.5 7V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/></svg>Home</button>
+  <button class="tab" data-tab="health"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 5 12 2.5-6H21"/></svg>Health</button>
+  <button class="tab" data-tab="calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Calendar</button>
+  <button class="tab" data-tab="money"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="14" rx="3"/><path d="M2.5 10h19M16 15h2"/></svg>Finances</button>
+  <button class="tab" data-tab="you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>Progress</button>
+</nav>
+
+<button class="fab press" id="fab" aria-label="Quick add" aria-expanded="false" aria-controls="sheet">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+</button>
+
+<div class="scrim" id="scrim"></div>
+<div class="sheet g" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true">
+  <div class="grab" aria-hidden="true"></div>
+  <div id="sheetBody"></div>
+</div>
+
+<div class="toast g" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
