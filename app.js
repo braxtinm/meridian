@@ -1,15 +1,21 @@
-// Meridian — Home dashboard prototype (vanilla JS module; ported to components in Phase 1)
+// Meridian — Home dashboard (vanilla JS module). Data lives only on this device (localStorage).
 import { createOrb } from './orb.js';
 
-const KEY = 'meridian.proto.v1';
+const KEY = 'meridian.proto.v1'; // storage key kept from the prototype so existing data carries over
 const $ = (s, r = document) => r.querySelector(s);
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const todayKey = () => new Date().toLocaleDateString('en-CA');
+const tomorrowKey = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toLocaleDateString('en-CA'); };
 const nowMins = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 const fmtTime = (m) => { const h = Math.floor(m / 60) % 24, mm = m % 60; return `${((h + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const toHHMM = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const fromHHMM = (s) => { const [h, m] = String(s || '').split(':').map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : null; };
 const clockNow = () => fmtTime(nowMins());
-const money = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (n) => '$' + (+n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const clamp01 = (n) => Math.max(0, Math.min(1, n));
+const uid = () => Math.random().toString(36).slice(2, 9);
+const OZ = 29.5735;
+const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 
 // ---------- icons ----------
 const I = {
@@ -20,7 +26,6 @@ const I = {
   dumbbell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9.5v5M20.5 9.5v5M6.5 12h11"/></svg>',
   wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="14" rx="3"/><path d="M2.5 10h19M16 15h2"/></svg>',
   cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
-  spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 6.3L20.5 12l-6.3 2.2L12 20.5l-2.2-6.3L3.5 12l6.3-2.7z"/></svg>',
   face: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 10h.01M15 10h.01"/></svg>',
   food: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21v-8c-2 0-3-1.5-3-5s1.5-5 3-5z"/></svg>',
   quote: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 18c0-5 1.5-8.5 5-11l1 1.5C9 10.3 8.3 12 8.2 13.5H11V18zm8 0c0-5 1.5-8.5 5-11l1 1.5c-2 1.8-2.7 3.5-2.8 5H19V18z"/></svg>',
@@ -29,6 +34,12 @@ const I = {
   eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l18 18M10.6 6.1A9 9 0 0 1 12 6c5.5 0 9.5 6 9.5 6a16 16 0 0 1-2.8 3.3M6.5 6.6C4 8.3 2.5 12 2.5 12s4 6 9.5 6a9 9 0 0 0 4.3-1.1"/></svg>',
   flame: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5.5 4.5 5.5 10a5.5 5.5 0 0 1-11 0c0-2.8 1.6-4.5 1.6-4.5s.4 2.2 2.1 2.7C10 8.4 12 3 12 3z"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z"/><path d="M9 12l2 2 4-4"/></svg>',
+  user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>',
+  half: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17A8.5 8.5 0 0 0 12 3.5z" fill="currentColor"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
   sun: '<path d="M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM12 2v2M12 20v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M2 12h2M20 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
 };
@@ -43,7 +54,7 @@ const WX = {
 };
 const wxSvg = (k, cls = 'wx-ico') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${WX[k] || WX.cloud}</svg>`;
 
-// ---------- daily quote (public-domain or properly attributed) ----------
+// ---------- daily quote ----------
 const QUOTES = [
   ['Such as are thy habitual thoughts, such also will be the character of thy mind; for the soul is dyed by the thoughts.', 'Marcus Aurelius, Meditations V.16 (trans. George Long)'],
   ['Nothing, Lucilius, is ours, except time.', 'Seneca, Letters to Lucilius, I (trans. R. M. Gummere)'],
@@ -56,86 +67,124 @@ const QUOTES = [
 
 // ---------- state ----------
 const LABELS = { next: 'Next up', meds: 'Medications', water: 'Hydration', move: 'Steps & workout', mood: 'Mood & energy', money: 'Spending', habits: 'Habits', quote: 'Daily quote' };
+const SUGGESTED = ['Sunscreen', 'Brush & floss AM', 'Brush & floss PM', 'Stretch 10 min', 'Walk 30 min', 'Workout', 'Read 20 pages', '7+ hours sleep', 'Take vitamins', 'Make bed'];
+const CATS = { Appointment: 'var(--sky)', Personal: 'var(--vio)', Bill: 'var(--amb)', Birthday: 'var(--rose)', Deadline: 'var(--teal)' };
 
-function seed() {
+function blankState() {
   return {
-    v: 1, day: todayKey(), theme: null,
+    v: 2, day: todayKey(), theme: null, profile: null, units: { water: 'oz' },
+    goals: { waterMl: Math.round(96 * OZ), steps: 10000, daily: 45, monthly: 2400 },
     order: ['next', 'meds', 'water', 'move', 'money', 'habits', 'mood', 'quote'], hidden: {},
-    meds: [
-      { id: 'm1', name: 'Multivitamin', dose: '1 tablet · with breakfast', at: 480, taken: true, takenAt: '8:04 AM' },
-      { id: 'm2', name: 'Vitamin D3', dose: '2,000 IU', at: 750, taken: false },
-      { id: 'm3', name: 'Omega-3', dose: '1,000 mg · with lunch', at: 750, taken: false, refill: '6 left — refill soon' },
-      { id: 'm4', name: 'Magnesium glycinate', dose: '200 mg', at: 1290, taken: false },
-    ],
-    water: { oz: 40, goal: 96, log: [] },
-    steps: { n: 6420, goal: 10000 },
-    workout: { name: 'Pull · Back & biceps', exercises: 6, est: 55, done: false, last: 'Last pull day: deadlift 275 lb × 5 (PR)' },
-    habits: [
-      { id: 'h1', name: 'Sunscreen', done: true, streak: 23 },
-      { id: 'h2', name: 'Brush & floss AM', done: true, streak: 41 },
-      { id: 'h3', name: 'Stretch 10 min', done: false, streak: 6 },
-      { id: 'h4', name: 'Walk 30 min', done: false, streak: 12 },
-      { id: 'h5', name: 'Read 20 pages', done: false, streak: 3 },
-      { id: 'h6', name: 'Brush & floss PM', done: false, streak: 40 },
-      { id: 'h7', name: '7+ hours sleep', done: true, streak: 9 },
-    ],
-    mood: null, energy: null,
-    money: { daily: 45, monthSpent: 1188.6, monthBudget: 2400, tx: [
-      { label: 'Coffee', cat: 'Food', amt: 5.4, t: '8:12 AM' },
-      { label: 'Groceries', cat: 'Food', amt: 18, t: '11:40 AM' },
-    ] },
-    events: [
-      { at: 930, day: 0, title: 'Dentist — cleaning', meta: 'Appointment · 45 min', color: 'var(--sky)' },
-      { at: 1080, day: 0, title: 'Pull day', meta: 'Workout · ~55 min', color: 'var(--teal)' },
-      { at: 1170, day: 0, title: 'Dinner with Sam', meta: 'Personal', color: 'var(--vio)' },
-      { at: 540, day: 1, title: 'Phone bill due', meta: 'Bill · $65.00 · autopay off', color: 'var(--amb)' },
-    ],
+    meds: [], habits: [], events: [], workout: { name: '', note: '' },
+    today: { waterMl: 0, waterLog: [], steps: 0, workoutDone: false, mood: null, energy: null, tx: [] },
+    history: {}, lastBackup: null,
   };
+}
+function sampleState() {
+  const s = blankState(), d = todayKey(), t = tomorrowKey();
+  s.meds = [
+    { id: 'm1', name: 'Multivitamin', dose: '1 tablet · with breakfast', at: 480, taken: true, takenAt: '8:04 AM' },
+    { id: 'm2', name: 'Vitamin D3', dose: '2,000 IU', at: 750, taken: false },
+    { id: 'm3', name: 'Omega-3', dose: '1,000 mg · with lunch', at: 750, taken: false, refill: '6 left — refill soon' },
+    { id: 'm4', name: 'Magnesium glycinate', dose: '200 mg', at: 1290, taken: false },
+  ];
+  s.habits = [['Sunscreen', 1, 23], ['Brush & floss AM', 1, 41], ['Stretch 10 min', 0, 6], ['Walk 30 min', 0, 12], ['Read 20 pages', 0, 3], ['Brush & floss PM', 0, 40], ['7+ hours sleep', 1, 9]]
+    .map(([name, done, streak]) => ({ id: uid(), name, done: !!done, streak, best: streak }));
+  s.events = [
+    { id: uid(), date: d, at: 930, title: 'Dentist — cleaning', note: '45 min', cat: 'Appointment' },
+    { id: uid(), date: d, at: 1170, title: 'Dinner with Sam', note: '', cat: 'Personal' },
+    { id: uid(), date: t, at: 540, title: 'Phone bill due', note: '$65.00', cat: 'Bill' },
+  ];
+  s.workout = { name: 'Pull · Back & biceps', note: 'Last pull day: deadlift 275 lb × 5 (PR)' };
+  s.today = { waterMl: Math.round(40 * OZ), waterLog: [], steps: 6420, workoutDone: false, mood: null, energy: null,
+    tx: [{ label: 'Coffee', cat: 'Food', amt: 5.4, t: '8:12 AM' }, { label: 'Groceries', cat: 'Food', amt: 18, t: '11:40 AM' }] };
+  return s;
+}
+// v1 (first prototype) → v2: keeps whatever was logged, asks for setup once.
+function migrate(o) {
+  if (!o || typeof o !== 'object') return null;
+  if (o.v === 2) return o;
+  if (o.v !== 1) return null;
+  const s = blankState();
+  s.day = o.day || todayKey(); s.theme = o.theme ?? null; s.order = o.order || s.order; s.hidden = o.hidden || {};
+  s.meds = (o.meds || []).map((m) => ({ ...m }));
+  s.habits = (o.habits || []).map((h) => ({ ...h, best: h.streak || 0 }));
+  s.goals.waterMl = Math.round((o.water?.goal || 96) * OZ);
+  s.goals.steps = o.steps?.goal || 10000; s.goals.daily = o.money?.daily || 45; s.goals.monthly = o.money?.monthBudget || 2400;
+  const base = new Date(); base.setHours(0, 0, 0, 0);
+  s.events = (o.events || []).map((e) => { const d = new Date(base); d.setDate(d.getDate() + (e.day || 0)); return { id: uid(), date: d.toLocaleDateString('en-CA'), at: e.at, title: e.title, note: e.meta || '', cat: 'Personal' }; });
+  s.workout = { name: o.workout?.name || '', note: o.workout?.last || '' };
+  s.today = { waterMl: Math.round((o.water?.oz || 0) * OZ), waterLog: (o.water?.log || []).map((n) => Math.round(n * OZ)), steps: o.steps?.n || 0,
+    workoutDone: !!o.workout?.done, mood: o.mood ?? null, energy: o.energy ?? null, tx: o.money?.tx || [] };
+  s.sampleMonthSpent = o.money?.monthSpent || 0; // prototype's sample month total, dropped on "Start fresh"
+  return s;
 }
 
 let S = load();
 let editing = false, sheetView = null, form = {};
 const prevTw = {};
-const midnightRoll = (s) => {
-  // New day: keep history-style values, reset daily ones. Missing a day resets only that habit's streak.
-  s.money.monthSpent += s.money.tx.reduce((a, t) => a + t.amt, 0);
-  s.money.tx = [];
+
+function dayScore(s) {
+  const t = s.today, parts = [];
+  s.meds.forEach((m) => parts.push(+!!m.taken));
+  s.habits.forEach((h) => parts.push(+!!h.done));
+  parts.push(clamp01(t.waterMl / s.goals.waterMl), clamp01(t.steps / s.goals.steps), +!!t.workoutDone, (t.mood ? 0.5 : 0) + (t.energy ? 0.5 : 0));
+  parts.push(t.tx.reduce((a, x) => a + x.amt, 0) <= s.goals.daily ? 1 : 0);
+  return avg(parts);
+}
+// New day: archive yesterday into history (kept forever), then reset the daily fields.
+function rollDay(s) {
+  const t = s.today;
+  s.history[s.day] = {
+    waterMl: t.waterMl, steps: t.steps, workout: t.workoutDone ? (s.workout.name || 'Workout') : null, mood: t.mood, energy: t.energy,
+    meds: { taken: s.meds.filter((m) => m.taken).map((m) => m.name), total: s.meds.length },
+    habits: { done: s.habits.filter((h) => h.done).map((h) => h.name), total: s.habits.length },
+    tx: t.tx, score: Math.round(dayScore(s) * 100),
+  };
   s.meds.forEach((m) => { m.taken = false; delete m.takenAt; });
   s.habits.forEach((h) => { if (!h.done) h.streak = 0; h.done = false; });
-  s.water.oz = 0; s.water.log = []; s.steps.n = 0; s.workout.done = false; s.mood = null; s.energy = null;
-  s.events = s.events.filter((e) => e.day > 0).map((e) => ({ ...e, day: e.day - 1 }));
+  s.today = { waterMl: 0, waterLog: [], steps: 0, workoutDone: false, mood: null, energy: null, tx: [] };
   s.day = todayKey();
-};
+}
 function load() {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.v === 1) { if (s.day !== todayKey()) midnightRoll(s); return s; }
+    const s = migrate(JSON.parse(localStorage.getItem(KEY)));
+    if (s) { if (s.day !== todayKey()) rollDay(s); return s; }
   } catch (e) { /* fall through */ }
-  return seed();
+  return sampleState(); // brand-new install: show the sample until setup is finished
 }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Storage is full — export a backup'); } };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Storage is full — back up your data'); } };
+
+// ---------- units ----------
+const wUnit = () => S.units.water;
+const wShow = (ml) => (wUnit() === 'oz' ? Math.round(ml / OZ) : Math.round(ml / 10) * 10);
+const wToMl = (n) => (wUnit() === 'oz' ? Math.round(n * OZ) : Math.round(n));
+const wChips = () => (wUnit() === 'oz' ? [8, 16, 24] : [250, 500, 750]);
 
 // ---------- scoring ----------
+function monthSpent() {
+  const ym = todayKey().slice(0, 7);
+  let sum = S.today.tx.reduce((a, t) => a + t.amt, 0) + (S.sampleMonthSpent || 0);
+  for (const [d, h] of Object.entries(S.history)) if (d.startsWith(ym)) sum += (h.tx || []).reduce((a, t) => a + t.amt, 0);
+  return sum;
+}
 function scores() {
-  const medsF = S.meds.filter((m) => m.taken).length;
-  const habF = S.habits.filter((h) => h.done).length;
-  const water = clamp01(S.water.oz / S.water.goal);
-  const steps = clamp01(S.steps.n / S.steps.goal);
-  const workout = S.workout.done ? 1 : 0;
-  const checkin = (S.mood ? 0.5 : 0) + (S.energy ? 0.5 : 0);
-  const spent = S.money.tx.reduce((a, t) => a + t.amt, 0);
-  const inBudget = spent <= S.money.daily ? 1 : 0;
-  const items = [...S.meds.map((m) => +m.taken), ...S.habits.map((h) => +h.done), water, steps, workout, checkin, inBudget];
-  const total = items.reduce((a, b) => a + b, 0) / items.length;
+  const t = S.today;
+  const water = clamp01(t.waterMl / S.goals.waterMl), steps = clamp01(t.steps / S.goals.steps), workout = +!!t.workoutDone;
+  const checkin = (t.mood ? 0.5 : 0) + (t.energy ? 0.5 : 0);
+  const spent = t.tx.reduce((a, x) => a + x.amt, 0);
+  const mind = [checkin];
+  if (S.habits.length) mind.push(S.habits.filter((h) => h.done).length / S.habits.length);
+  if (S.meds.length) mind.push(S.meds.filter((m) => m.taken).length / S.meds.length);
+  const items = [...S.meds.map((m) => +!!m.taken), ...S.habits.map((h) => +!!h.done), water, steps, workout, checkin, spent <= S.goals.daily ? 1 : 0];
   return {
-    total, done: items.filter((v) => v >= 1).length, count: items.length,
-    body: (water + steps + workout) / 3,
-    mind: (habF / S.habits.length + medsF / S.meds.length + checkin) / 3,
-    money: clamp01(1 - spent / S.money.daily), spent, left: Math.max(0, S.money.daily - spent),
+    total: avg(items), done: items.filter((v) => v >= 1).length, count: items.length,
+    body: (water + steps + workout) / 3, mind: avg(mind),
+    money: clamp01(1 - spent / S.goals.daily), spent, left: Math.max(0, S.goals.daily - spent),
   };
 }
 
-// ---------- hero ----------
+// ---------- hero + header ----------
 let orb = null;
 function themeName() { return S.theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'); }
 function applyTheme() {
@@ -147,16 +196,13 @@ function applyTheme() {
 }
 let shownPct = 0;
 function renderHero() {
-  const sc = scores();
-  const pct = Math.round(sc.total * 100);
+  const sc = scores(), pct = Math.round(sc.total * 100);
   countTo($('#dayPct'), shownPct, pct); shownPct = pct;
   $('#doneCount').textContent = `${sc.done} of ${sc.count}`;
-  $('#lgBody').style.width = Math.round(sc.body * 100) + '%';
+  [['Body', sc.body], ['Mind', sc.mind], ['Money', sc.money]].forEach(([k, v]) => { $('#lg' + k).style.width = Math.round(v * 100) + '%'; });
   $('#lgBodyT').textContent = Math.round(sc.body * 100) + '%';
-  $('#lgMind').style.width = Math.round(sc.mind * 100) + '%';
   $('#lgMindT').textContent = Math.round(sc.mind * 100) + '%';
-  $('#lgMoney').style.width = Math.round(sc.money * 100) + '%';
-  $('#lgMoneyT').textContent = sc.left > 0 ? `${money(sc.left)} left` : `${money(sc.spent - S.money.daily)} over`;
+  $('#lgMoneyT').textContent = sc.left > 0 ? `${money(sc.left)} left` : `${money(sc.spent - S.goals.daily)} over`;
   orb?.setValues({ body: sc.body, mind: sc.mind, money: sc.money, total: sc.total });
 }
 function countTo(el, from, to) {
@@ -165,10 +211,10 @@ function countTo(el, from, to) {
   const step = (now) => { const p = Math.min(1, (now - t0) / d), e = 1 - Math.pow(1 - p, 3); el.textContent = Math.round(from + (to - from) * e) + '%'; if (p < 1) requestAnimationFrame(step); };
   requestAnimationFrame(step);
 }
-
 function renderHeader() {
   const d = new Date(), h = d.getHours();
-  $('#greeting').textContent = h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : h < 22 ? 'Good evening' : 'Good night';
+  const g = h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : h < 22 ? 'Good evening' : 'Good night';
+  $('#greeting').textContent = S.profile?.name ? `${g}, ${S.profile.name}` : g;
   $('#dateLine').textContent = d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 }
 
@@ -194,25 +240,24 @@ function renderWeather() {
     ${d.daily.precipitation_probability_max[0]}% chance of rain${ageMin > 90 ? ` · updated ${Math.round(ageMin / 60)}h ago` : ''}</div>
     <span class="uv" style="color:${uv >= 6 ? 'var(--rose)' : uv >= 3 ? 'var(--amb)' : 'var(--teal)'}">UV ${Math.round(uv)} · ${uvLabel(uv)}</span>`;
   btn.setAttribute('aria-label', `Weather: ${WXTXT[k]}, ${Math.round(d.current.temperature_2m)} degrees, UV index ${Math.round(uv)}. Show hourly forecast`);
-  const nowISO = new Date(); nowISO.setMinutes(0, 0, 0);
-  const idx = Math.max(0, d.hourly.time.findIndex((t) => new Date(t) >= nowISO));
-  const hours = d.hourly.time.slice(idx, idx + 6).map((t, i) => {
+  const hourStart = new Date(); hourStart.setMinutes(0, 0, 0);
+  const idx = Math.max(0, d.hourly.time.findIndex((t) => new Date(t) >= hourStart));
+  $('#wxHours').innerHTML = d.hourly.time.slice(idx, idx + 6).map((t, i) => {
     const hh = new Date(t).getHours();
     return `<div><span>${i === 0 ? 'Now' : ((hh + 11) % 12 + 1) + (hh < 12 ? 'a' : 'p')}</span>${wxSvg(wxKind(d.hourly.weather_code[idx + i]), 'wx-mini')}<b class="num">${Math.round(d.hourly.temperature_2m[idx + i])}°</b></div>`;
   }).join('');
-  $('#wxHours').innerHTML = hours;
   $('#wxHours').querySelectorAll('.wx-mini').forEach((s) => { s.style.width = '18px'; s.style.height = '18px'; });
   $('#wxHours').hidden = !wxOpen;
   btn.setAttribute('aria-expanded', String(wxOpen));
-  if (ageMin > 30 && navigator.onLine) fetchWeather(c.lat, c.lon);
+  if (ageMin > 30 && navigator.onLine) fetchWeather(c.lat, c.lon, true);
 }
-async function fetchWeather(lat, lon) {
+async function fetchWeather(lat, lon, quiet) {
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,uv_index_max,precipitation_probability_max&temperature_unit=fahrenheit&timezone=auto&forecast_days=2`;
   try {
     const r = await fetch(url); if (!r.ok) throw new Error(r.status);
     localStorage.setItem(WXKEY, JSON.stringify({ at: Date.now(), lat, lon, data: await r.json() }));
     renderWeather();
-  } catch (e) { toast('Weather is unavailable offline — showing your last forecast'); }
+  } catch (e) { if (!quiet) toast('Weather is unavailable right now'); }
 }
 function onWeatherTap() {
   if (localStorage.getItem(WXKEY)) { wxOpen = !wxOpen; renderWeather(); return; }
@@ -227,88 +272,94 @@ function onWeatherTap() {
 // ---------- widgets ----------
 function medStatus(m) {
   const n = nowMins();
-  if (m.taken) return { txt: `Taken ${m.takenAt}`, c: 'var(--teal)' };
+  if (m.taken) return { txt: `Taken ${m.takenAt || ''}`, c: 'var(--teal)' };
   if (n >= m.at + 120) return { txt: `Missed ${fmtTime(m.at)}`, c: 'var(--rose)' };
   if (n >= m.at - 60) return { txt: `Due ${fmtTime(m.at)}`, c: 'var(--amb)' };
   return { txt: fmtTime(m.at), c: 'var(--mut)' };
 }
+const empty = (txt, act, arg, label) => `<div class="empty"><p class="sub">${txt}</p><button class="btn soft press" data-act="${act}" data-arg="${arg}">${label}</button></div>`;
 const W = {
   next() {
-    const n = nowMins();
-    const medGroups = {};
-    S.meds.filter((m) => !m.taken && m.at >= n - 120).forEach((m) => { (medGroups[m.at] ||= []).push(m.name); });
+    const n = nowMins(), d = todayKey(), t = tomorrowKey();
+    const groups = {};
+    S.meds.filter((m) => !m.taken && m.at >= n - 120).forEach((m) => { (groups[m.at] ||= []).push(m.name); });
     const items = [
-      ...Object.entries(medGroups).map(([at, names]) => ({ at: +at, day: 0, title: names.join(' + '), meta: 'Medication reminder', color: 'var(--teal)' })),
-      ...S.events.filter((e) => e.day > 0 || e.at >= n - 30),
-    ].sort((a, b) => a.day * 1440 + a.at - (b.day * 1440 + b.at)).slice(0, 4);
-    const rows = items.map((e) => `<div class="tl-item"><div class="tl-time">${fmtTime(e.at)}${e.day ? '<small>Tomorrow</small>' : ''}</div>
+      ...Object.entries(groups).map(([at, names]) => ({ at: +at, tmr: false, title: names.join(' + '), meta: 'Medication reminder', color: 'var(--teal)' })),
+      ...S.events.filter((e) => (e.date === d && e.at >= n - 30) || e.date === t)
+        .map((e) => ({ at: e.at, tmr: e.date === t, title: e.title, meta: [e.cat, e.note].filter(Boolean).join(' · '), color: CATS[e.cat] || 'var(--sky)' })),
+    ].sort((a, b) => a.tmr - b.tmr || a.at - b.at).slice(0, 4);
+    const rows = items.map((e) => `<div class="tl-item"><div class="tl-time">${fmtTime(e.at)}${e.tmr ? '<small>Tomorrow</small>' : ''}</div>
       <div class="tl-bar" style="background:${e.color}"></div><div class="tl-body"><b>${esc(e.title)}</b><span>${esc(e.meta)}</span></div></div>`).join('');
-    return head(I.cal, 'var(--sky)', 'Next up', 'Calendar', 'tab:calendar') +
-      `<div class="tl">${rows || '<p class="sub" style="margin:0">Nothing else scheduled today.</p>'}</div>`;
+    return head(I.cal, 'var(--sky)', 'Next up', '+ Event', 'sheet:event') +
+      (rows ? `<div class="tl">${rows}</div>` : '<p class="sub" style="margin:0">Nothing else scheduled today or tomorrow.</p>');
   },
   meds() {
-    const rows = S.meds.map((m) => { const st = medStatus(m);
-      return `<button class="list-row press ${m.taken ? 'on' : ''}" data-act="med" data-id="${m.id}" aria-pressed="${m.taken}" aria-label="${m.taken ? 'Undo ' + esc(m.name) : 'Mark ' + esc(m.name) + ' taken'}">
+    if (!S.meds.length) return head(I.pill, 'var(--teal)', 'Medications', '', null) + empty('Add your medications and supplements to track them here.', 'sheet', 'medNew', '+ Add medication');
+    const rows = [...S.meds].sort((a, b) => a.at - b.at).map((m) => { const st = medStatus(m);
+      return `<button class="list-row press ${m.taken ? 'on' : ''}" data-act="med" data-id="${m.id}" aria-pressed="${!!m.taken}" aria-label="${m.taken ? 'Undo ' + esc(m.name) : 'Mark ' + esc(m.name) + ' taken'}">
         <span class="chk">${I.check}</span><span class="grow"><b>${esc(m.name)}</b><span class="sub">${esc(m.dose)}${m.refill ? ` · <span style="color:var(--amb)">${esc(m.refill)}</span>` : ''}</span></span>
         <span class="st" style="color:${st.c}">${st.txt}</span></button>`; }).join('');
     const taken = S.meds.filter((m) => m.taken).length;
-    return head(I.pill, 'var(--teal)', 'Medications', `${taken}/${S.meds.length} taken`, null) + `<div>${rows}</div>`;
+    return head(I.pill, 'var(--teal)', `Medications <span class="sub" style="font-weight:500">· ${taken}/${S.meds.length}</span>`, 'Edit', 'sheet:medList') + `<div>${rows}</div>`;
   },
   water() {
-    const p = clamp01(S.water.oz / S.water.goal) * 100;
+    const p = clamp01(S.today.waterMl / S.goals.waterMl) * 100, u = wUnit(), left = Math.max(0, S.goals.waterMl - S.today.waterMl);
     return head(I.drop, 'var(--sky)', 'Hydration', 'Custom', 'sheet:water') + `<div class="water">
       <div class="vessel" aria-hidden="true"><div class="lvl" data-tw="water" data-prop="h" data-to="${p}">
         <svg class="wave" viewBox="0 0 200 12" preserveAspectRatio="none"><path fill="currentColor" d="M0 6 Q12.5 0 25 6 T50 6 T75 6 T100 6 T125 6 T150 6 T175 6 T200 6 V12 H0z"/></svg></div></div>
       <div style="flex:1;min-width:0">
-        <div class="big num">${S.water.oz}<span class="sub" style="font-size:15px;font-family:var(--font)"> / ${S.water.goal} oz</span></div>
-        <div class="sub" style="margin:4px 0 12px">${S.water.oz >= S.water.goal ? 'Goal reached — nicely done.' : `${S.water.goal - S.water.oz} oz to go · ${Math.round(p)}%`}</div>
-        <div class="chips"><button class="chip press" data-act="water" data-arg="8">+8 oz</button><button class="chip press" data-act="water" data-arg="16">+16</button><button class="chip press" data-act="water" data-arg="24">+24</button></div>
-        ${S.water.log.length ? '<button class="ghost" data-act="waterUndo">Undo last</button>' : ''}
+        <div class="big num">${wShow(S.today.waterMl)}<span class="sub" style="font-size:15px;font-family:var(--font)"> / ${wShow(S.goals.waterMl)} ${u}</span></div>
+        <div class="sub" style="margin:4px 0 12px">${left <= 0 ? 'Goal reached — nicely done.' : `${wShow(left)} ${u} to go · ${Math.round(p)}%`}</div>
+        <div class="chips">${wChips().map((n, i) => `<button class="chip press" data-act="water" data-arg="${wToMl(n)}">+${n}${i ? '' : ' ' + u}</button>`).join('')}</div>
+        ${S.today.waterLog.length ? '<button class="ghost" data-act="waterUndo">Undo last</button>' : ''}
       </div></div>`;
   },
   move() {
-    const C = 2 * Math.PI * 30, p = clamp01(S.steps.n / S.steps.goal);
+    const C = 2 * Math.PI * 30, p = clamp01(S.today.steps / S.goals.steps), w = S.workout;
     return `<div class="row2" style="margin:-16px;gap:0">
       <div style="padding:16px;border-right:1px solid var(--line)">
         <div class="w-title" style="margin-bottom:10px"><span style="color:var(--teal)">${I.pulse}</span>Steps</div>
         <div style="position:relative;width:72px;height:72px;margin-bottom:8px">
           <svg class="ring" viewBox="0 0 72 72" aria-hidden="true"><circle class="rt" cx="36" cy="36" r="30"/><circle class="rf" cx="36" cy="36" r="30" stroke="var(--teal)" stroke-dasharray="${C.toFixed(1)}" data-tw="steps" data-prop="so" data-from="${C.toFixed(1)}" data-to="${(C * (1 - p)).toFixed(1)}"/></svg>
           <span class="num" style="position:absolute;inset:0;display:grid;place-items:center;font-size:15px;font-weight:600">${Math.round(p * 100)}%</span></div>
-        <div class="mini-big num">${S.steps.n.toLocaleString()}</div><div class="sub">of ${S.steps.goal.toLocaleString()} steps</div>
+        <div class="mini-big num">${S.today.steps.toLocaleString()}</div><div class="sub">of ${S.goals.steps.toLocaleString()} steps</div>
         <button class="btn soft press" style="margin-top:10px;width:100%" data-act="sheet" data-arg="steps">Update</button>
       </div>
       <div style="padding:16px;display:flex;flex-direction:column">
         <div class="w-title" style="margin-bottom:10px"><span style="color:var(--teal)">${I.dumbbell}</span>Workout</div>
-        <div style="font-size:15px;font-weight:600;line-height:1.3">${esc(S.workout.name)}</div>
-        <div class="sub" style="margin:4px 0 8px">${S.workout.exercises} exercises · ~${S.workout.est} min</div>
-        <div class="sub mut" style="font-size:12px;flex:1">${esc(S.workout.last)}</div>
-        <button class="btn ${S.workout.done ? 'soft' : 'primary'} press" style="margin-top:10px;width:100%" data-act="workout">${S.workout.done ? I.check + ' Done' : 'Start'}</button>
+        <button class="plain" data-act="sheet" data-arg="workoutEdit" aria-label="Edit workout plan">
+          <span style="font-size:15px;font-weight:600;line-height:1.3;display:block">${w.name ? esc(w.name) : 'No plan set'}</span>
+          <span class="sub" style="display:block;margin-top:4px;font-size:12px">${w.note ? esc(w.note) : 'Tap to set today’s workout'}</span></button>
+        <span style="flex:1"></span>
+        <button class="btn ${S.today.workoutDone ? 'soft' : 'primary'} press" style="margin-top:10px;width:100%" data-act="workout">${S.today.workoutDone ? I.check + ' Done' : 'Log done'}</button>
       </div></div>`;
   },
   money() {
-    const sc = scores(), p = clamp01(sc.spent / S.money.daily) * 100, mp = clamp01(S.money.monthSpent / S.money.monthBudget);
-    const tx = S.money.tx.slice(-3).reverse().map((t) => `<div class="tx"><span>${esc(t.label)} <span class="mut" style="font-size:12px">· ${t.t}</span></span><span>${money(t.amt)}</span></div>`).join('');
-    return head(I.wallet, 'var(--amb)', 'Spending today', 'Finances', 'tab:money') + `
-      <div class="spend"><div><div class="big num">${money(sc.spent)}</div><div class="sub" style="margin-top:4px">of ${money(S.money.daily)} daily budget</div></div>
+    const sc = scores(), p = clamp01(sc.spent / S.goals.daily) * 100, ms = monthSpent(), mp = clamp01(ms / S.goals.monthly);
+    const mName = new Date().toLocaleDateString('en-US', { month: 'long' });
+    const tx = S.today.tx.map((t, i) => ({ ...t, i })).slice(-3).reverse().map((t) => `<div class="tx"><span>${esc(t.label)} <span class="mut" style="font-size:12px">· ${esc(t.t)}</span></span><span>${money(t.amt)} <button class="x" data-act="txDel" data-arg="${t.i}" aria-label="Delete ${esc(t.label)} expense">×</button></span></div>`).join('');
+    return head(I.wallet, 'var(--amb)', 'Spending today', '', null) + `
+      <div class="spend"><div><div class="big num">${money(sc.spent)}</div><div class="sub" style="margin-top:4px">of ${money(S.goals.daily)} daily budget</div></div>
       <button class="btn primary press" data-act="sheet" data-arg="expense">+ Expense</button></div>
-      <div class="bar"><div class="fill" style="background:${sc.spent > S.money.daily ? 'var(--rose)' : 'var(--amb)'}" data-tw="spend" data-prop="w" data-to="${p}"></div></div>
-      <div class="sub" style="margin-bottom:8px">December: ${money(S.money.monthSpent + sc.spent)} of ${money(S.money.monthBudget)} · ${Math.round(mp * 100)}% used</div>${tx}`;
+      <div class="bar"><div class="fill" style="background:${sc.spent > S.goals.daily ? 'var(--rose)' : 'var(--amb)'}" data-tw="spend" data-prop="w" data-to="${p}"></div></div>
+      <div class="sub" style="margin-bottom:8px">${mName}: ${money(ms)} of ${money(S.goals.monthly)} · ${Math.round(mp * 100)}% used</div>${tx}`;
   },
   habits() {
+    if (!S.habits.length) return head(I.flame, 'var(--vio)', 'Habits', '', null) + empty('Add the daily habits you want to keep.', 'sheet', 'habitList', '+ Add habits');
     const done = S.habits.filter((h) => h.done).length;
-    const cells = S.habits.map((h) => `<button class="hab press ${h.done ? 'on' : ''}" data-act="habit" data-id="${h.id}" aria-pressed="${h.done}">
+    const cells = S.habits.map((h) => `<button class="hab press ${h.done ? 'on' : ''}" data-act="habit" data-id="${h.id}" aria-pressed="${!!h.done}">
       <span class="chk">${I.check}</span><span><b>${esc(h.name)}</b><small>${h.streak ? `${h.streak}-day streak` : 'Start a streak'}</small></span></button>`).join('');
-    return head(I.flame, 'var(--vio)', 'Habits', `${done}/${S.habits.length} today`, null) + `<div class="hab-grid">${cells}</div>`;
+    return head(I.flame, 'var(--vio)', `Habits <span class="sub" style="font-weight:500">· ${done}/${S.habits.length}</span>`, 'Edit', 'sheet:habitList') + `<div class="hab-grid">${cells}</div>`;
   },
   mood() {
     const mouths = ['M8 16.5q4-3.5 8 0', 'M8 16q4-1.8 8 0', 'M8.5 15.5h7', 'M8 15q4 2.2 8 0', 'M7.5 14.5q4.5 4.5 9 0'];
-    const names = ['Low', 'Meh', 'Okay', 'Good', 'Great'];
-    const faces = names.map((n, i) => `<button class="face press ${S.mood === i + 1 ? 'sel' : ''}" data-act="mood" data-arg="${i + 1}" aria-pressed="${S.mood === i + 1}">
+    const names = ['Low', 'Meh', 'Okay', 'Good', 'Great'], t = S.today;
+    const faces = names.map((n, i) => `<button class="face press ${t.mood === i + 1 ? 'sel' : ''}" data-act="mood" data-arg="${i + 1}" aria-pressed="${t.mood === i + 1}">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 10h.01M15 10h.01"/><path d="${mouths[i]}"/></svg>${n}</button>`).join('');
-    const seg = [1, 2, 3, 4, 5].map((v) => `<button class="press ${S.energy >= v ? 'on' : ''}" data-act="energy" data-arg="${v}" aria-label="Energy ${v} of 5" aria-pressed="${S.energy === v}"></button>`).join('');
-    return head(I.face, 'var(--vio)', 'Mood & energy', S.mood && S.energy ? 'Logged' : 'Check in', null) +
+    const seg = [1, 2, 3, 4, 5].map((v) => `<button class="press ${t.energy >= v ? 'on' : ''}" data-act="energy" data-arg="${v}" aria-label="Energy ${v} of 5" aria-pressed="${t.energy === v}"></button>`).join('');
+    return head(I.face, 'var(--vio)', 'Mood & energy', t.mood && t.energy ? 'Logged' : 'Check in', null) +
       `<div class="faces" role="group" aria-label="Mood">${faces}</div>
-       <div class="seg-l"><span>Energy</span><span>${S.energy ? ['Drained', 'Low', 'Steady', 'High', 'Charged'][S.energy - 1] : 'Tap a level'}</span></div>
+       <div class="seg-l"><span>Energy</span><span>${t.energy ? ['Drained', 'Low', 'Steady', 'High', 'Charged'][t.energy - 1] : 'Tap a level'}</span></div>
        <div class="seg" role="group" aria-label="Energy">${seg}</div>`;
   },
   quote() {
@@ -318,14 +369,23 @@ const W = {
   },
 };
 function head(icon, color, title, link, act) {
-  const right = act ? `<button class="w-link" data-act="${act.split(':')[0]}" data-arg="${act.split(':')[1]}">${link}</button>` : `<span class="sub" style="font-weight:600">${link}</span>`;
+  const right = act ? `<button class="w-link" data-act="${act.split(':')[0]}" data-arg="${act.split(':')[1]}">${link}</button>` : (link ? `<span class="sub" style="font-weight:600">${link}</span>` : '');
   return `<div class="w-head"><div class="w-title"><span style="color:${color}">${icon}</span>${title}</div>${right}</div>`;
+}
+function backupBanner() {
+  if (!S.profile) return '';
+  const days = S.lastBackup ? Math.floor((Date.now() - S.lastBackup) / 864e5) : null;
+  const used = Object.keys(S.history).length;
+  if (days === null ? used < 3 : days < 7) return '';
+  return `<section class="w g banner"><span style="color:var(--teal);width:22px;height:22px;flex-shrink:0">${I.shield}</span>
+    <span class="grow"><b>Back up your data</b><span class="sub">${days === null ? 'You haven’t made a backup yet.' : `Last backup ${days} days ago.`}</span></span>
+    <button class="btn soft press" data-act="sheet" data-arg="backup">Back up</button></section>`;
 }
 
 let firstPaint = true;
 function renderWidgets() {
   const ids = S.order.filter((id) => editing || !S.hidden[id]);
-  $('#widgets').innerHTML = ids.map((id, i) => {
+  $('#widgets').innerHTML = (editing ? '' : backupBanner()) + ids.map((id, i) => {
     const hidden = !!S.hidden[id];
     const ctl = editing ? `<div class="ctl"><span class="name">${LABELS[id]}</span>
       <button data-act="moveUp" data-id="${id}" aria-label="Move ${LABELS[id]} up">${I.up}</button>
@@ -336,68 +396,163 @@ function renderWidgets() {
   firstPaint = false;
   tween($('#widgets'));
 }
-// Keeps progress animations smooth across re-renders: start each bar where it was last time.
 function tween(root) {
   const els = [...root.querySelectorAll('[data-tw]')];
   const set = (el, v) => { const p = el.dataset.prop; if (p === 'w') el.style.width = v + '%'; else if (p === 'h') el.style.height = v + '%'; else el.style.strokeDashoffset = v; };
   els.forEach((el) => set(el, prevTw[el.dataset.tw] ?? (el.dataset.prop === 'so' ? el.dataset.from : 0)));
   requestAnimationFrame(() => requestAnimationFrame(() => els.forEach((el) => { set(el, el.dataset.to); prevTw[el.dataset.tw] = el.dataset.to; })));
 }
+function render() { renderHeader(); renderHero(); renderWidgets(); save(); }
 
-function render() { renderHero(); renderWidgets(); save(); }
-
-// ---------- sheet ----------
+// ---------- sheet views ----------
 const QA = [
-  ['water', 'Water', I.drop, 'var(--sky)'], ['food', 'Food', I.food, 'var(--amb)'], ['expense', 'Expense', I.wallet, 'var(--amb)'], ['meds', 'Medication', I.pill, 'var(--teal)'],
-  ['workout', 'Workout', I.dumbbell, 'var(--teal)'], ['habits', 'Habit', I.flame, 'var(--vio)'], ['event', 'Event', I.cal, 'var(--sky)'], ['steps', 'Steps', I.pulse, 'var(--teal)'],
+  ['water', 'Water', I.drop, 'var(--sky)'], ['expense', 'Expense', I.wallet, 'var(--amb)'], ['meds', 'Medication', I.pill, 'var(--teal)'], ['habits', 'Habit', I.flame, 'var(--vio)'],
+  ['event', 'Event', I.cal, 'var(--sky)'], ['steps', 'Steps', I.pulse, 'var(--teal)'], ['workoutLog', 'Workout', I.dumbbell, 'var(--teal)'], ['food', 'Food', I.food, 'var(--amb)'],
 ];
 const PHASE = {
-  food: ['Food', 'The nutrition logger — saved meals, macros, a free food database and barcode scanning — is built in Phase 3. This prototype covers the Home screen.'],
-  workout: ['Workout session', 'The live workout logger — sets, reps and weight with your previous numbers shown, rest timers, PRs and a session summary — is built in Phase 2. Tapping Start on the dashboard marks today’s workout done for now.'],
-  event: ['New event', 'The calendar — day, week and month views, recurring events, categories and .ics import from Apple Calendar — is built in Phase 4.'],
-  health: ['Health & Fitness', 'Workouts, exercise library, PRs, body weight, nutrition, hydration (with the 3D water glass), sleep, and mood all live here. Built in Phases 2–3.'],
-  calendar: ['Calendar', 'Day, week and month views with color-coded categories, recurring events, birthdays, deadlines and reminders. Built in Phase 4.'],
-  money: ['Finances', 'Income, expenses, budgets, bills, subscriptions, debts, savings goals, balances and net worth — all entered manually. Built in Phase 4.'],
-  you: ['Profile & Progress', 'Goals and milestones, levels and achievements, daily review, weekly–yearly reports, insights, settings and backups. Built in Phase 5.'],
+  food: ['Food', 'The nutrition logger — saved meals, macros, a free food database and barcode scanning — comes in a later build.'],
+  health: ['Health & Fitness', 'Full workout logging, exercise library, PRs, body weight, nutrition, the 3D water glass, sleep and mood history live here. Coming in the next builds. Today’s tracking is on Home.'],
+  calendar: ['Calendar', 'Day, week and month views, recurring events and .ics import are coming. For now, add events with + Event on the Next up card.'],
+  money: ['Finances', 'Budgets, bills, subscriptions, debts, savings goals, balances and net worth are coming. Daily spending is tracked on Home.'],
 };
+const back = (to) => `<button class="back press" data-act="sheet" data-arg="${to}">${I.back}Back</button>`;
+const title = (t, b) => `${b ? back(b) : ''}<h2 id="sheetTitle">${t}</h2>`;
+const actions = (save, cancel = 'closeSheet', extra = '') => `<div class="sheet-actions">${extra}<button type="button" class="btn soft" data-act="${cancel.includes(':') ? 'sheet' : cancel}" ${cancel.includes(':') ? `data-arg="${cancel.split(':')[1]}"` : ''}>Cancel</button><button class="btn primary">${save}</button></div>`;
+const unitToggle = () => `<div class="chips" role="group" aria-label="Water unit">${['oz', 'ml'].map((u) => `<button type="button" class="chip press ${form.unit === u ? 'sel' : ''}" data-act="unit" data-arg="${u}" aria-pressed="${form.unit === u}">${u}</button>`).join('')}</div>`;
+function goalsFields() {
+  const g = S.goals, show = (ml) => (form.unit === 'oz' ? Math.round(ml / OZ) : Math.round(ml));
+  return `<div class="field"><label for="gName">Your first name</label><input id="gName" maxlength="30" autocomplete="given-name" value="${esc(S.profile?.name || '')}" placeholder="Optional"></div>
+    <div class="field"><label>Water unit</label>${unitToggle()}</div>
+    <div class="field"><label for="gWater">Daily water goal (<span id="gWU">${form.unit}</span>)</label><input id="gWater" inputmode="numeric" value="${show(g.waterMl)}"></div>
+    <div class="field"><label for="gSteps">Daily step goal</label><input id="gSteps" inputmode="numeric" value="${g.steps}"></div>
+    <div class="grid2"><div class="field"><label for="gDaily">Daily spending budget ($)</label><input id="gDaily" inputmode="decimal" value="${g.daily}"></div>
+    <div class="field"><label for="gMonthly">Monthly budget ($)</label><input id="gMonthly" inputmode="decimal" value="${g.monthly}"></div></div>`;
+}
+function readGoals() {
+  const n = (id) => parseFloat(($(id).value || '').replace(/[^0-9.]/g, ''));
+  const name = $('#gName').value.trim().slice(0, 30);
+  S.profile = { ...(S.profile || {}), name };
+  if (form.unit !== S.units.water) S.units.water = form.unit;
+  const w = n('#gWater'); if (w > 0) S.goals.waterMl = form.unit === 'oz' ? Math.round(w * OZ) : Math.round(w);
+  const st = n('#gSteps'); if (st > 0) S.goals.steps = Math.round(st);
+  const d = n('#gDaily'); if (d > 0) S.goals.daily = d;
+  const m = n('#gMonthly'); if (m > 0) S.goals.monthly = m;
+}
+
 function sheetHTML() {
   const v = sheetView;
+  if (v === 'welcome') {
+    const sel = form.habits;
+    return `<h2 id="sheetTitle">Welcome to Meridian</h2><p class="sub" style="margin:-6px 0 16px">Set a few goals. Everything stays on this phone — change it any time in Profile.</p>
+      <form id="f-welcome">${goalsFields()}
+      <div class="field"><label>Daily habits to track</label><div class="chips" role="group" aria-label="Habits">${SUGGESTED.map((h) => `<button type="button" class="chip press ${sel.includes(h) ? 'sel' : ''}" data-act="pickHabit" data-arg="${esc(h)}" aria-pressed="${sel.includes(h)}">${esc(h)}</button>`).join('')}</div></div>
+      <p class="note">Start fresh clears the sample data (including anything you logged while testing). Your medications, events and workout plan can be added from the Home cards.</p>
+      <div class="sheet-actions"><button type="button" class="btn soft" data-act="keepSample">Keep sample</button><button class="btn primary">Start fresh</button></div></form>`;
+  }
   if (v === 'menu') return `<h2 id="sheetTitle">Quick add</h2><div class="qa">${QA.map(([k, n, ic, c]) => `<button class="press" data-act="sheet" data-arg="${k}"><span class="ic" style="color:${c};background:var(--gl)">${ic}</span>${n}</button>`).join('')}</div>`;
-  if (v === 'water') return `<h2 id="sheetTitle">Log water</h2><div class="chips" style="margin-bottom:16px">${[8, 12, 16, 20, 24, 32].map((n) => `<button class="chip press" data-act="water" data-arg="${n}" data-close="1">${n} oz</button>`).join('')}</div>
-    <form id="f-water"><div class="field"><label for="wOz">Custom amount (oz)</label><input id="wOz" inputmode="decimal" pattern="[0-9]*" placeholder="e.g. 10" autocomplete="off"></div>
-    <div class="field"><label for="wGoal">Daily goal (oz)</label><input id="wGoal" inputmode="numeric" value="${S.water.goal}"></div>
-    <div class="sheet-actions"><button type="button" class="btn soft" data-act="closeSheet">Cancel</button><button class="btn primary">Save</button></div></form>`;
+  if (v === 'water') return `${title('Log water')}<div class="chips" style="margin-bottom:16px">${(wUnit() === 'oz' ? [8, 12, 16, 20, 24, 32] : [200, 250, 330, 500, 750, 1000]).map((n) => `<button class="chip press" data-act="water" data-arg="${wToMl(n)}" data-close="1">${n} ${wUnit()}</button>`).join('')}</div>
+    <form id="f-water"><div class="field"><label for="wAmt">Custom amount (${wUnit()})</label><input id="wAmt" inputmode="decimal" placeholder="e.g. ${wUnit() === 'oz' ? 10 : 300}" autocomplete="off"></div>
+    ${actions('Add')}</form>`;
   if (v === 'expense') {
     const cats = ['Food', 'Transport', 'Shopping', 'Bills', 'Health', 'Fun', 'Other'];
-    return `<h2 id="sheetTitle">Add expense</h2><form id="f-exp"><div class="field amount"><label for="eAmt" class="sr">Amount</label><input id="eAmt" inputmode="decimal" placeholder="$0.00" autocomplete="off" required></div>
+    return `${title('Add expense')}<form id="f-exp"><div class="field amount"><label for="eAmt" class="sr">Amount</label><input id="eAmt" inputmode="decimal" placeholder="$0.00" autocomplete="off" required></div>
       <div class="chips" style="margin-bottom:14px" role="group" aria-label="Category">${cats.map((c) => `<button type="button" class="chip press ${form.cat === c ? 'sel' : ''}" data-act="cat" data-arg="${c}" aria-pressed="${form.cat === c}">${c}</button>`).join('')}</div>
       <div class="field"><label for="eNote">What was it? (optional)</label><input id="eNote" maxlength="60" placeholder="${form.cat}" autocomplete="off"></div>
-      <div class="sheet-actions"><button type="button" class="btn soft" data-act="closeSheet">Cancel</button><button class="btn primary">Save expense</button></div></form>`;
+      ${actions('Save expense')}</form>`;
   }
-  if (v === 'steps') return `<h2 id="sheetTitle">Update steps</h2><form id="f-steps"><div class="field amount"><label for="sN">Steps so far today</label><input id="sN" inputmode="numeric" value="${S.steps.n}"></div>
-    <p class="note">Enter the number from your phone or watch. Meridian stores it on this device only.</p>
-    <div class="sheet-actions"><button type="button" class="btn soft" data-act="closeSheet">Cancel</button><button class="btn primary">Save</button></div></form>`;
-  if (v === 'meds') return `<h2 id="sheetTitle">Medications</h2>${S.meds.map((m) => `<button class="list-row press ${m.taken ? 'on' : ''}" data-act="med" data-id="${m.id}" aria-pressed="${m.taken}"><span class="chk">${I.check}</span><span class="grow"><b>${esc(m.name)}</b><span class="sub">${esc(m.dose)}</span></span><span class="st" style="color:${medStatus(m).c}">${medStatus(m).txt}</span></button>`).join('')}`;
-  if (v === 'habits') return `<h2 id="sheetTitle">Habits</h2><div class="hab-grid">${S.habits.map((h) => `<button class="hab press ${h.done ? 'on' : ''}" data-act="habit" data-id="${h.id}" aria-pressed="${h.done}"><span class="chk">${I.check}</span><span><b>${esc(h.name)}</b><small>${h.streak}-day streak</small></span></button>`).join('')}</div>`;
+  if (v === 'steps') return `${title('Update steps')}<form id="f-steps"><div class="field amount"><label for="sN">Steps so far today</label><input id="sN" inputmode="numeric" value="${S.today.steps || ''}" placeholder="0"></div>
+    <p class="note">Type the number from your phone or watch.</p>${actions('Save')}</form>`;
+  if (v === 'meds') {
+    if (!S.meds.length) return `${title('Medications')}${empty('No medications yet.', 'sheet', 'medNew', '+ Add medication')}`;
+    return `${title('Medications')}${[...S.meds].sort((a, b) => a.at - b.at).map((m) => `<button class="list-row press ${m.taken ? 'on' : ''}" data-act="med" data-id="${m.id}" aria-pressed="${!!m.taken}"><span class="chk">${I.check}</span><span class="grow"><b>${esc(m.name)}</b><span class="sub">${esc(m.dose)}</span></span><span class="st" style="color:${medStatus(m).c}">${medStatus(m).txt}</span></button>`).join('')}`;
+  }
+  if (v === 'habits') {
+    if (!S.habits.length) return `${title('Habits')}${empty('No habits yet.', 'sheet', 'habitList', '+ Add habits')}`;
+    return `${title('Habits')}<div class="hab-grid">${S.habits.map((h) => `<button class="hab press ${h.done ? 'on' : ''}" data-act="habit" data-id="${h.id}" aria-pressed="${!!h.done}"><span class="chk">${I.check}</span><span><b>${esc(h.name)}</b><small>${h.streak}-day streak</small></span></button>`).join('')}</div>`;
+  }
+  if (v === 'workoutLog') return `${title('Workout')}<p class="note">${S.workout.name ? `Today’s plan: <b>${esc(S.workout.name)}</b>` : 'No workout plan set.'} The full set-by-set logger comes in a later build.</p>
+    <div class="sheet-actions" style="margin-top:14px"><button class="btn soft" data-act="sheet" data-arg="workoutEdit">Edit plan</button><button class="btn primary" data-act="workout" data-close="1">${S.today.workoutDone ? 'Mark not done' : 'Log as done'}</button></div>`;
+  if (v === 'workoutEdit') return `${title('Workout plan', form.from)}<form id="f-workout"><div class="field"><label for="woName">Workout name</label><input id="woName" maxlength="50" value="${esc(S.workout.name)}" placeholder="e.g. Push · Chest & shoulders"></div>
+    <div class="field"><label for="woNote">Note (optional)</label><input id="woNote" maxlength="80" value="${esc(S.workout.note)}" placeholder="e.g. Bench 185 × 5 last time"></div>${actions('Save', form.from ? 'sheet:' + form.from : 'closeSheet')}</form>`;
+  if (v === 'event') {
+    const cat = form.cat || 'Appointment';
+    return `${title('New event')}<form id="f-event"><div class="field"><label for="evT">Title</label><input id="evT" maxlength="60" required placeholder="e.g. Dentist"></div>
+      <div class="grid2"><div class="field"><label for="evD">Date</label><input id="evD" type="date" value="${todayKey()}" required></div>
+      <div class="field"><label for="evH">Time</label><input id="evH" type="time" value="${toHHMM(Math.min(1380, Math.ceil((nowMins() + 30) / 30) * 30))}" required></div></div>
+      <div class="chips" style="margin-bottom:14px" role="group" aria-label="Category">${Object.keys(CATS).map((c) => `<button type="button" class="chip press ${cat === c ? 'sel' : ''}" data-act="evCat" data-arg="${c}" aria-pressed="${cat === c}">${c}</button>`).join('')}</div>
+      <div class="field"><label for="evN">Note (optional)</label><input id="evN" maxlength="60"></div>${actions('Save event')}</form>`;
+  }
+  if (v === 'you') {
+    const lb = S.lastBackup ? `Last backup ${new Date(S.lastBackup).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'No backup yet';
+    const row = (arg, ic, c, t, sub) => `<button class="set-row press" data-act="sheet" data-arg="${arg}"><span class="ic" style="color:${c}">${ic}</span><span class="grow"><b>${t}</b><span class="sub">${sub}</span></span><span class="mut" style="width:18px">${I.chev}</span></button>`;
+    return `<h2 id="sheetTitle">${S.profile?.name ? esc(S.profile.name) : 'Profile'}</h2>
+      ${row('goals', I.user, 'var(--sky)', 'Profile & goals', `Water ${wShow(S.goals.waterMl)} ${wUnit()} · ${S.goals.steps.toLocaleString()} steps · ${money(S.goals.daily)}/day`)}
+      ${row('medList', I.pill, 'var(--teal)', 'Medications', `${S.meds.length} saved`)}
+      ${row('habitList', I.flame, 'var(--vio)', 'Habits', `${S.habits.length} daily habits`)}
+      ${row('workoutEdit', I.dumbbell, 'var(--teal)', 'Workout plan', S.workout.name ? esc(S.workout.name) : 'Not set')}
+      ${row('backup', I.shield, 'var(--teal)', 'Backup & restore', lb)}
+      <div class="set-row"><span class="ic" style="color:var(--amb)">${I.half}</span><span class="grow"><b>Appearance</b></span>
+        <span class="chips">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="chip press ${(S.theme || 'auto') === k ? 'sel' : ''}" data-act="theme" data-arg="${k}" aria-pressed="${(S.theme || 'auto') === k}">${n}</button>`).join('')}</span></div>
+      <p class="sub" style="margin:18px 2px 6px">${Object.keys(S.history).length} days of history saved on this phone. Nothing is sent anywhere.</p>
+      <button class="ghost" style="color:var(--rose)" data-act="eraseAll">Erase all data…</button>`;
+  }
+  if (v === 'goals') return `${title('Profile & goals', 'you')}<form id="f-goals">${goalsFields()}${actions('Save', 'sheet:you')}</form>`;
+  if (v === 'medList') return `${title('Medications', 'you')}${S.meds.length ? [...S.meds].sort((a, b) => a.at - b.at).map((m) => `<button class="set-row press" data-act="medEdit" data-id="${m.id}"><span class="grow"><b>${esc(m.name)}</b><span class="sub">${esc(m.dose)} · ${fmtTime(m.at)}</span></span><span class="mut" style="width:18px">${I.chev}</span></button>`).join('') : '<p class="sub">No medications yet.</p>'}
+    <div class="sheet-actions" style="margin-top:14px"><button class="btn primary" data-act="sheet" data-arg="medNew">+ Add medication</button></div>`;
+  if (v === 'medNew' || v === 'medEdit') {
+    const m = S.meds.find((x) => x.id === form.id) || { name: '', dose: '', at: 480, refill: '' };
+    return `${title(v === 'medNew' ? 'Add medication' : 'Edit medication', 'medList')}<form id="f-med">
+      <div class="field"><label for="mName">Name</label><input id="mName" maxlength="40" required value="${esc(m.name)}" placeholder="e.g. Vitamin D3"></div>
+      <div class="grid2"><div class="field"><label for="mDose">Dose</label><input id="mDose" maxlength="40" value="${esc(m.dose)}" placeholder="e.g. 2,000 IU"></div>
+      <div class="field"><label for="mAt">Time each day</label><input id="mAt" type="time" required value="${toHHMM(m.at)}"></div></div>
+      <div class="field"><label for="mRefill">Refill note (optional)</label><input id="mRefill" maxlength="40" value="${esc(m.refill || '')}" placeholder="e.g. 10 left — refill soon"></div>
+      <p class="sub" style="margin-top:-6px">Taking it twice a day? Add it twice with two times.</p>
+      ${actions('Save', 'sheet:medList', v === 'medEdit' ? `<button type="button" class="btn soft" style="color:var(--rose)" data-act="medDel" data-id="${m.id}">Delete</button>` : '')}</form>`;
+  }
+  if (v === 'habitList') return `${title('Habits', S.profile ? 'you' : null)}${S.habits.map((h) => `<div class="set-row"><span class="grow"><b>${esc(h.name)}</b><span class="sub">Current ${h.streak} · best ${h.best || h.streak} days</span></span><button class="icon-btn" data-act="habitDel" data-id="${h.id}" aria-label="Delete ${esc(h.name)}">${I.trash}</button></div>`).join('')}
+    <form id="f-habit" style="margin-top:14px"><div class="field"><label for="hName">New habit</label><input id="hName" maxlength="40" required placeholder="e.g. Apply sunscreen"></div>
+    <div class="chips" style="margin-bottom:14px">${SUGGESTED.filter((n) => !S.habits.some((h) => h.name === n)).slice(0, 6).map((n) => `<button type="button" class="chip press" data-act="habitAdd" data-arg="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>
+    ${actions('Add habit')}</form>`;
+  if (v === 'backup') {
+    const lb = S.lastBackup ? new Date(S.lastBackup).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never';
+    return `${title('Backup & restore', 'you')}<p class="note">Saves everything in one file. Choose <b>Save to Files</b> and pick iCloud Drive to keep it safe. Last backup: <b>${lb}</b>.</p>
+      <div class="field" style="margin-top:14px"><label for="bPass">Password (optional — encrypts the file)</label><input id="bPass" type="password" autocomplete="new-password" placeholder="Leave blank for no password"></div>
+      <div class="sheet-actions">${pendingBackup ? '<button class="btn primary" data-act="sharePending">Save backup file</button>' : '<button class="btn primary" data-act="backupNow">Back up now</button>'}</div>
+      <h2 style="margin-top:26px;font-size:17px">Restore</h2><p class="sub" style="margin-top:-8px">Replaces what’s on this phone with a backup file.</p>
+      <div class="field"><label for="rPass">Backup password (if it has one)</label><input id="rPass" type="password" autocomplete="off"></div>
+      <label class="btn soft press" style="width:100%">Choose backup file<input id="rFile" type="file" accept=".json,application/json" class="sr"></label>`;
+  }
   const [t, txt] = PHASE[v] || ['', ''];
-  return `<h2 id="sheetTitle">${t}</h2><p class="note">${txt}</p><div class="sheet-actions" style="margin-top:14px"><button class="btn soft" data-act="closeSheet">Close</button></div>`;
+  return `${title(t)}<p class="note">${txt}</p><div class="sheet-actions" style="margin-top:14px"><button class="btn soft" data-act="closeSheet">Close</button></div>`;
 }
 let lastFocus = null;
-function openSheet(v) {
+function openSheet(v, opts = {}) {
   if (!sheetView) lastFocus = document.activeElement;
-  sheetView = v; if (v === 'expense') form = { cat: form.cat || 'Food' };
+  sheetView = v; form = { ...form, ...opts };
+  if (v === 'expense') form.cat = form.cat || 'Food';
+  if (v === 'event' && !CATS[form.cat]) form.cat = 'Appointment';
+  if (v === 'medNew') form.id = null;
+  if (v === 'goals' || v === 'welcome') form.unit = form.unit || S.units.water;
   $('#sheetBody').innerHTML = sheetHTML();
   $('#sheet').classList.add('open'); $('#scrim').classList.add('open');
   $('#sheet').setAttribute('aria-hidden', 'false'); $('#fab').setAttribute('aria-expanded', 'true');
-  const f = $('#sheet input, #sheet button'); setTimeout(() => f?.focus({ preventScroll: true }), 50);
+  $('#sheet').scrollTop = 0;
+  if (v !== 'welcome') { const f = $('#sheet input:not([type=hidden]):not(.sr), #sheet button'); setTimeout(() => f?.focus({ preventScroll: true }), 50); }
 }
 function closeSheet() {
-  sheetView = null;
+  if (sheetView === 'welcome') return; // setup must be finished first
+  sheetView = null; form = {};
   $('#sheet').classList.remove('open'); $('#scrim').classList.remove('open');
   $('#sheet').setAttribute('aria-hidden', 'true'); $('#fab').setAttribute('aria-expanded', 'false');
   lastFocus?.focus?.({ preventScroll: true });
 }
-const refreshSheet = () => { if (sheetView) $('#sheetBody').innerHTML = sheetHTML(); };
+// re-render the open sheet without losing what's typed
+function refreshSheet() {
+  if (!sheetView) return;
+  const vals = {}; $('#sheet').querySelectorAll('input[id]:not([type=file])').forEach((i) => { vals[i.id] = i.value; });
+  $('#sheetBody').innerHTML = sheetHTML();
+  for (const [id, val] of Object.entries(vals)) { const el = document.getElementById(id); if (el && el.type !== 'file') el.value = val; }
+}
 
 // ---------- toast ----------
 let tt = 0;
@@ -407,23 +562,101 @@ function toast(msg, undo) {
   if (undo) $('#toastUndo').onclick = () => { undo(); el.classList.remove('show'); };
   el.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('show'), 3200);
 }
+// two-tap confirm for destructive buttons
+function armed(el, label) {
+  if (el.dataset.armed) return true;
+  const old = el.textContent; el.dataset.armed = '1'; el.textContent = label;
+  setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; el.textContent = old; } }, 4000);
+  return false;
+}
+
+// ---------- backup (optionally AES-GCM encrypted) ----------
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function keyFrom(pass, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function backupNow() {
+  const pass = $('#bPass')?.value || '';
+  const snapshot = { ...S, lastBackup: Date.now() };
+  let out = { app: 'meridian', format: 1, exportedAt: new Date().toISOString(), encrypted: false, data: snapshot };
+  if (pass) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyFrom(pass, salt), new TextEncoder().encode(JSON.stringify(snapshot)));
+    out = { app: 'meridian', format: 1, exportedAt: out.exportedAt, encrypted: true, salt: b64(salt), iv: b64(iv), data: b64(ct) };
+  }
+  const name = `meridian-backup-${todayKey()}.json`;
+  const file = new File([JSON.stringify(out)], name, { type: 'application/json' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: 'Meridian backup' });
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+    S.lastBackup = Date.now(); save(); refreshSheet(); renderWidgets(); toast('Backup created');
+  } catch (e) {
+    if (e?.name === 'NotAllowedError') { pendingBackup = file; refreshSheet(); toast('Backup ready — tap “Save backup file”'); }
+    else if (e?.name !== 'AbortError') toast('Backup could not be saved');
+  }
+}
+let pendingBackup = null;
+async function sharePending() {
+  try { await navigator.share({ files: [pendingBackup], title: 'Meridian backup' }); pendingBackup = null; S.lastBackup = Date.now(); save(); refreshSheet(); renderWidgets(); toast('Backup created'); }
+  catch (e) { if (e?.name !== 'AbortError') toast('Backup could not be saved'); }
+}
+async function restoreFrom(file) {
+  try {
+    const raw = JSON.parse(await file.text());
+    if (raw?.app !== 'meridian') throw new Error('This isn’t a Meridian backup');
+    let data = raw.data;
+    if (raw.encrypted) {
+      const pass = $('#rPass')?.value || '';
+      if (!pass) throw new Error('This backup has a password — type it first');
+      try { data = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(raw.iv) }, await keyFrom(pass, unb64(raw.salt)), unb64(raw.data)))); }
+      catch (e) { throw new Error('Wrong password'); }
+    }
+    const s = migrate(data); if (!s) throw new Error('Backup file is damaged');
+    if (s.day !== todayKey()) rollDay(s);
+    S = s; save(); sheetView = null; closeSheet(); firstPaint = true; applyTheme(); render(); toast('Backup restored');
+  } catch (e) { toast(e.message || 'Restore failed'); }
+}
 
 // ---------- actions ----------
 const act = {
-  med(id) { const m = S.meds.find((x) => x.id === id); m.taken = !m.taken; m.takenAt = m.taken ? clockNow() : undefined; if (m.taken) toast(`${m.name} marked taken`, () => { m.taken = false; render(); refreshSheet(); }); },
-  habit(id) { const h = S.habits.find((x) => x.id === id); h.done = !h.done; h.streak = Math.max(0, h.streak + (h.done ? 1 : -1)); },
-  water(n, el) { n = +n; S.water.oz += n; S.water.log.push(n); toast(`+${n} oz water`); if (el?.dataset.close) closeSheet(); },
-  waterUndo() { S.water.oz = Math.max(0, S.water.oz - (S.water.log.pop() || 0)); },
-  workout() { S.workout.done = !S.workout.done; if (S.workout.done) toast('Workout logged — nice work'); },
-  mood(v) { S.mood = S.mood === +v ? null : +v; },
-  energy(v) { S.energy = S.energy === +v ? null : +v; },
-  sheet(v) { openSheet(v); return 'nr'; },
+  med(id) { const m = S.meds.find((x) => x.id === id); if (!m) return; m.taken = !m.taken; m.takenAt = m.taken ? clockNow() : undefined; if (m.taken) toast(`${m.name} marked taken`, () => { m.taken = false; render(); refreshSheet(); }); },
+  habit(id) { const h = S.habits.find((x) => x.id === id); if (!h) return; h.done = !h.done; h.streak = Math.max(0, h.streak + (h.done ? 1 : -1)); h.best = Math.max(h.best || 0, h.streak); },
+  water(ml, el) { ml = +ml; S.today.waterMl += ml; S.today.waterLog.push(ml); toast(`+${wShow(ml)} ${wUnit()} water`); if (el?.dataset.close) closeSheet(); },
+  waterUndo() { S.today.waterMl = Math.max(0, S.today.waterMl - (S.today.waterLog.pop() || 0)); },
+  workout(_, el) { S.today.workoutDone = !S.today.workoutDone; if (S.today.workoutDone) toast('Workout logged — nice work'); if (el?.dataset.close) closeSheet(); },
+  mood(v) { S.today.mood = S.today.mood === +v ? null : +v; },
+  energy(v) { S.today.energy = S.today.energy === +v ? null : +v; },
+  txDel(i) { const [t] = S.today.tx.splice(+i, 1); if (t) toast(`${t.label} removed`, () => { S.today.tx.splice(+i, 0, t); render(); }); },
+  sheet(v) { openSheet(v, v === 'workoutEdit' ? { from: sheetView === 'you' ? 'you' : sheetView === 'workoutLog' ? 'workoutLog' : null } : {}); return 'nr'; },
   tab(v) { openSheet(v); return 'nr'; },
   closeSheet() { closeSheet(); return 'nr'; },
-  cat(c) { form.cat = c; const note = $('#eNote')?.value, amt = $('#eAmt')?.value; refreshSheet(); $('#eNote').value = note || ''; $('#eAmt').value = amt || ''; return 'nr'; },
+  cat(c) { form.cat = c; refreshSheet(); return 'nr'; },
+  evCat(c) { form.cat = c; refreshSheet(); return 'nr'; },
+  unit(u) {
+    const inp = $('#gWater'), v = parseFloat(inp?.value);
+    if (inp && v > 0 && u !== form.unit) inp.value = u === 'ml' ? Math.round(v * OZ / 10) * 10 : Math.round(v / OZ);
+    form.unit = u; refreshSheet(); return 'nr';
+  },
+  pickHabit(n) { form.habits = form.habits.includes(n) ? form.habits.filter((x) => x !== n) : [...form.habits, n]; refreshSheet(); return 'nr'; },
+  keepSample() { readGoals(); sheetView = null; closeSheet(); toast('Sample kept — erase it any time in Profile'); },
+  theme(k) { S.theme = k === 'auto' ? null : k; applyTheme(); save(); refreshSheet(); return 'nr'; },
   moveUp(id) { const i = S.order.indexOf(id); if (i > 0) [S.order[i - 1], S.order[i]] = [S.order[i], S.order[i - 1]]; },
   moveDown(id) { const i = S.order.indexOf(id); if (i < S.order.length - 1) [S.order[i + 1], S.order[i]] = [S.order[i], S.order[i + 1]]; },
   hide(id) { S.hidden[id] = !S.hidden[id]; },
+  medEdit(id) { openSheet('medEdit', { id }); return 'nr'; },
+  medDel(id, el) { if (!armed(el, 'Tap to delete')) return 'nr'; const i = S.meds.findIndex((m) => m.id === id), [m] = S.meds.splice(i, 1); openSheet('medList'); toast(`${m.name} deleted`, () => { S.meds.splice(i, 0, m); render(); refreshSheet(); }); },
+  habitDel(id) { const i = S.habits.findIndex((h) => h.id === id), [h] = S.habits.splice(i, 1); toast(`${h.name} deleted`, () => { S.habits.splice(i, 0, h); render(); refreshSheet(); }); },
+  habitAdd(n) { if (!S.habits.some((h) => h.name === n)) S.habits.push({ id: uid(), name: n, done: false, streak: 0, best: 0 }); },
+  backupNow() { backupNow(); return 'nr'; },
+  sharePending() { sharePending(); return 'nr'; },
+  eraseAll(_, el) {
+    if (!armed(el, 'Tap again to erase everything on this phone')) return 'nr';
+    try { localStorage.removeItem(KEY); localStorage.removeItem(WXKEY); } catch (e) { /* ignore */ }
+    S = blankState(); sheetView = null; closeSheet(); firstPaint = true; applyTheme(); render(); startSetup();
+    return 'nr';
+  },
 };
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]'); if (!el) return;
@@ -431,51 +664,78 @@ document.addEventListener('click', (e) => {
   const r = fn(el.dataset.id ?? el.dataset.arg, el);
   if (r !== 'nr') { render(); refreshSheet(); }
 });
+document.addEventListener('change', (e) => { if (e.target.id === 'rFile' && e.target.files[0]) restoreFrom(e.target.files[0]); });
 document.addEventListener('submit', (e) => {
   e.preventDefault();
-  const id = e.target.id;
+  const id = e.target.id, num = (sel) => parseFloat(($(sel).value || '').replace(/[^0-9.]/g, ''));
+  let next = null;
   if (id === 'f-exp') {
-    const amt = parseFloat(($('#eAmt').value || '').replace(/[^0-9.]/g, ''));
+    const amt = num('#eAmt');
     if (!(amt > 0)) { toast('Enter an amount'); $('#eAmt').focus(); return; }
     const label = $('#eNote').value.trim() || form.cat;
-    S.money.tx.push({ label, cat: form.cat, amt: Math.round(amt * 100) / 100, t: clockNow() });
-    toast(`${money(amt)} · ${label} added`, () => { S.money.tx.pop(); render(); });
+    S.today.tx.push({ label, cat: form.cat, amt: Math.round(amt * 100) / 100, t: clockNow() });
+    toast(`${money(amt)} · ${label} added`, () => { S.today.tx.pop(); render(); });
   } else if (id === 'f-water') {
-    const oz = parseFloat($('#wOz').value), goal = parseInt($('#wGoal').value, 10);
-    if (goal >= 16 && goal <= 300) S.water.goal = goal;
-    if (oz > 0) { S.water.oz += oz; S.water.log.push(oz); toast(`+${oz} oz water`); }
+    const n = num('#wAmt'); if (n > 0) act.water(wToMl(n));
   } else if (id === 'f-steps') {
-    const n = parseInt(($('#sN').value || '').replace(/\D/g, ''), 10);
-    if (n >= 0) S.steps.n = n;
+    const n = parseInt(($('#sN').value || '').replace(/\D/g, ''), 10); if (n >= 0) S.today.steps = n;
+  } else if (id === 'f-workout') {
+    S.workout = { name: $('#woName').value.trim(), note: $('#woNote').value.trim() }; next = form.from || null;
+  } else if (id === 'f-event') {
+    const at = fromHHMM($('#evH').value), date = $('#evD').value, t = $('#evT').value.trim();
+    if (!t || at == null || !date) { toast('Add a title, date and time'); return; }
+    S.events.push({ id: uid(), date, at, title: t, note: $('#evN').value.trim(), cat: form.cat || 'Appointment' });
+    S.events = S.events.filter((ev) => ev.date >= new Date(Date.now() - 400 * 864e5).toLocaleDateString('en-CA'));
+    toast('Event saved');
+  } else if (id === 'f-med') {
+    const name = $('#mName').value.trim(), at = fromHHMM($('#mAt').value);
+    if (!name || at == null) { toast('Add a name and time'); return; }
+    const data = { name, dose: $('#mDose').value.trim(), at, refill: $('#mRefill').value.trim() };
+    const m = S.meds.find((x) => x.id === form.id);
+    if (m) Object.assign(m, data); else S.meds.push({ id: uid(), taken: false, ...data });
+    next = 'medList';
+  } else if (id === 'f-habit') {
+    act.habitAdd($('#hName').value.trim()); render(); openSheet('habitList'); return;
+  } else if (id === 'f-goals') {
+    readGoals(); next = 'you';
+  } else if (id === 'f-welcome') {
+    readGoals();
+    const keepUnits = S.units, keepGoals = S.goals, keepProfile = S.profile, theme = S.theme;
+    S = blankState();
+    Object.assign(S, { units: keepUnits, goals: keepGoals, profile: keepProfile, theme });
+    S.habits = form.habits.map((n) => ({ id: uid(), name: n, done: false, streak: 0, best: 0 }));
+    sheetView = null; firstPaint = true;
+    closeSheet(); render(); toast(S.profile.name ? `You’re all set, ${S.profile.name}` : 'You’re all set');
+    return;
   }
+  if (next) { render(); openSheet(next); return; }
   closeSheet(); render();
 });
-$('#fab').onclick = () => (sheetView ? closeSheet() : openSheet('menu'));
+function startSetup() { form = { habits: ['Sunscreen', 'Brush & floss AM', 'Brush & floss PM', 'Walk 30 min', 'Workout', '7+ hours sleep'] }; openSheet('welcome'); }
+
+$('#fab').onclick = () => (sheetView === 'welcome' ? null : sheetView ? closeSheet() : openSheet('menu'));
 $('#scrim').onclick = closeSheet;
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetView) closeSheet(); });
 $('#themeBtn').onclick = () => { S.theme = themeName() === 'dark' ? 'light' : 'dark'; applyTheme(); save(); };
 $('#editBtn').onclick = () => { editing = !editing; $('#editBar').hidden = !editing; renderWidgets(); };
 $('#editDone').onclick = () => { editing = false; $('#editBar').hidden = true; renderWidgets(); save(); };
 $('#wxBtn').onclick = onWeatherTap;
-let resetArmed = 0;
-$('#resetBtn').onclick = (e) => {
-  const b = e.currentTarget;
-  if (!resetArmed) { b.textContent = 'Tap again to reset everything'; resetArmed = setTimeout(() => { resetArmed = 0; b.textContent = 'Reset prototype data'; }, 4000); return; }
-  clearTimeout(resetArmed); resetArmed = 0; b.textContent = 'Reset prototype data';
-  S = seed(); firstPaint = true; applyTheme(); render(); toast('Prototype reset to sample data');
-};
 document.querySelectorAll('.tab').forEach((t) => { t.onclick = () => { if (t.dataset.tab !== 'home') openSheet(t.dataset.tab); }; });
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (!S.theme) applyTheme(); });
 
 // minute tick: greeting, due/missed states and the day roll-over stay current while the app is open
-setInterval(() => { if (S.day !== todayKey()) { midnightRoll(S); render(); } else if (!sheetView) renderWidgets(); renderHeader(); }, 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.day !== todayKey()) midnightRoll(S); renderHeader(); render(); renderWeather(); } });
+setInterval(() => { if (S.day !== todayKey()) { rollDay(S); render(); } else if (!sheetView) renderWidgets(); renderHeader(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.day !== todayKey()) rollDay(S); render(); renderWeather(); } });
 
 // ---------- boot ----------
-renderHeader();
 applyTheme();
 try { orb = createOrb($('#orb'), themeName()); } catch (e) { orb = null; }
 render();
 renderWeather();
+if (!S.profile) startSetup();
 navigator.storage?.persist?.();
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !sheetView) location.reload(); });
+}
