@@ -1,5 +1,5 @@
 // Health & Fitness: workouts (live logger, routines, PRs, cardio), food, body weight, wellness check-ins.
-import { store, api, SHEETS, ACTS, SUBMITS, PAGES, CARDS, NORMS, esc, uid, clamp01, avg, sum, num, today, addDays, fmtD, lastNDays, dayLetter, seg, card, chead, emptyState, bar, stat, lineChart, barChart, pageHead, chips, medsOn, weekStart } from './core.js';
+import { store, api, SHEETS, ACTS, SUBMITS, PAGES, CARDS, NORMS, on, esc, uid, clamp01, avg, sum, num, today, addDays, fmtD, lastNDays, dayLetter, seg, card, chead, emptyState, bar, stat, lineChart, barChart, pageHead, chips, medsOn, weekStart } from './core.js';
 
 const st = () => store.S;
 const r1 = (n) => Math.round((+n || 0) * 10) / 10;
@@ -361,8 +361,8 @@ SHEETS.checkin = () => {
   return `${api.title('Daily check-in')}<form id="f-checkin">${SC('mood', 'Mood', S.today.mood, W5.mood)}${SC('energy', 'Energy', S.today.energy, W5.energy)}${SC('stress', 'Stress', w.stress, W5.stress)}${SC('motivation', 'Motivation', w.motivation, W5.motivation)}
     <div class="grid2"><div class="field"><label for="ciSleep">Hours slept</label><input id="ciSleep" inputmode="decimal" value="${w.sleepH ?? ''}" placeholder="e.g. 7.5"></div><div></div></div>
     ${SC('sleepQ', 'Sleep quality', w.sleepQ, W5.sleepQ)}
-    <div class="field"><label for="ciJ">Journal (optional)</label><textarea id="ciJ" rows="4" maxlength="2000" placeholder="How did today go?">${esc(w.journal || '')}</textarea></div>
-    <div class="field"><label>Three things you’re grateful for</label>${[1, 2, 3].map((i) => `<input id="ciG${i}" maxlength="120" value="${esc(w.grat?.[i - 1] || '')}" placeholder="${i}.">`).join('')}</div>
+    ${on('journal') ? `<div class="field"><label for="ciJ">Journal (optional)</label><textarea id="ciJ" rows="4" maxlength="2000" placeholder="How did today go?">${esc(w.journal || '')}</textarea></div>
+    <div class="field"><label>Three things you’re grateful for</label>${[1, 2, 3].map((i) => `<input id="ciG${i}" maxlength="120" value="${esc(w.grat?.[i - 1] || '')}" placeholder="${i}.">`).join('')}</div>` : ''}
     ${api.actions('Save check-in')}</form>`;
 };
 ACTS.ciSet = (a) => {
@@ -406,7 +406,7 @@ function wellPage() {
     ${S.meds.length ? `<div class="stats3">${stat(`${mlist.filter((m) => m.taken).length}/${mlist.length}`, 'Taken today')}${stat(adh != null ? adh + '%' : '—', 'Last 2 weeks')}${stat(S.meds.length, 'Saved')}</div>` : '<p class="sub" style="margin:0">No medications saved.</p>'}`);
   const j = Object.entries(S.well).filter(([, x]) => x.journal || x.grat?.some(Boolean)).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 4);
   const jr = j.length ? card(`${chead('Journal')}${j.map(([d, x]) => `<div class="jr"><b>${fmtD(d, { weekday: 'short', month: 'short', day: 'numeric' })}</b>${x.journal ? `<p>${esc(x.journal)}</p>` : ''}${x.grat?.some(Boolean) ? `<p class="sub">Grateful for: ${esc(x.grat.filter(Boolean).join(' · '))}</p>` : ''}</div>`).join('')}`) : '';
-  return ci + sleep + mood + insC + meds + jr;
+  return ci + sleep + mood + insC + meds + (on('journal') ? jr : '');
 }
 
 // ---------- page ----------
@@ -414,5 +414,5 @@ let hSeg = 'workouts';
 ACTS.hSeg = (k) => { hSeg = k; scrollTo(0, 0); };
 document.addEventListener('click', (e) => { const el = e.target.closest('[data-hseg]'); if (el) hSeg = el.dataset.hseg; }, true);
 PAGES.health = () => pageHead('Health & Fitness', new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }))
-  + seg('hSeg', [['workouts', 'Workouts'], ['food', 'Food'], ['body', 'Body'], ['well', 'Wellness']], hSeg)
+  + seg('hSeg', [['workouts', 'Workouts'], ['food', 'Food'], ['body', 'Body'], ['well', 'Wellness']].filter(([k]) => on(k) || k === 'workouts' || k === 'well'), (hSeg = on(hSeg) || hSeg === 'workouts' || hSeg === 'well' ? hSeg : 'workouts'))
   + `<div class="pg">${{ workouts: workoutsPage, food: foodPage, body: bodyPage, well: wellPage }[hSeg]()}</div>`;

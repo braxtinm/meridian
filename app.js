@@ -464,7 +464,7 @@ function renderWidgets() {
   // keep order in sync with trackers
   S.trackers.forEach((k) => { if (!S.order.includes('t:' + k.id)) S.order.push('t:' + k.id); });
   S.order = S.order.filter((id) => !id.startsWith('t:') || S.trackers.some((k) => 't:' + k.id === id));
-  const ids = S.order.filter((id) => !S.hidden[id] && (W[id] || CARDS[id] || id.startsWith('t:')));
+  const ids = S.order.filter((id) => !S.hidden[id] && !(id === 'food' && S.off?.food) && (W[id] || CARDS[id] || id.startsWith('t:')));
   const body = (id) => (id.startsWith('t:') ? trackerCard(S.trackers.find((k) => 't:' + k.id === id)) : (W[id] || CARDS[id])());
   $('#widgets').innerHTML = (editing ? '' : backupBanner()) + ids.map((id, i) => {
     const ctl = editing ? `<div class="ctl"><span class="name">${esc(label(id))}</span>
@@ -543,7 +543,7 @@ function sheetHTML() {
       <p class="note">Start fresh clears the sample data (including anything you logged while testing). Your medications, events and workout plan can be added from the Home cards.</p>
       <div class="sheet-actions"><button type="button" class="btn soft" data-act="keepSample">Keep sample</button><button class="btn primary">Start fresh</button></div></form>`;
   }
-  if (v === 'menu') return `<h2 id="sheetTitle">Quick add</h2><div class="qa">${QA.map(([k, n, ic, c]) => `<button class="press" data-act="sheet" data-arg="${k}"><span class="ic" style="color:${c};background:var(--gl)">${ic}</span>${n}</button>`).join('')}</div>`;
+  if (v === 'menu') return `<h2 id="sheetTitle">Quick add</h2><div class="qa">${QA.filter(([k]) => !(k === 'foodAdd' && S.off?.food) && !(k === 'weightAdd' && S.off?.body)).map(([k, n, ic, c]) => `<button class="press" data-act="sheet" data-arg="${k}"><span class="ic" style="color:${c};background:var(--gl)">${ic}</span>${n}</button>`).join('')}</div>`;
   if (v === 'water') return `${title('Log water')}<div class="chips" style="margin-bottom:16px">${wSheetChips().map((n) => `<button class="chip press" data-act="water" data-arg="${wToMl(n)}" data-close="1">${half(n)} ${wLabel(n)}</button>`).join('')}</div>
     ${S.today.waterLog.length ? `<div class="field"><label>Today’s entries</label>${S.today.waterLog.map((ml, i) => `<div class="tx"><span>${wShow(ml)} ${wLabel(wNum(ml))}</span><button class="x" data-act="waterDel" data-arg="${i}" aria-label="Remove ${wShow(ml)} ${wLabel(wNum(ml))}">×</button></div>`).join('')}</div>` : ''}
     <form id="f-water"><div class="field"><label for="wAmt">Custom amount (${wLabel(2)})</label><input id="wAmt" inputmode="decimal" placeholder="e.g. ${{ cups: 1.5, bottles: 1, oz: 10, ml: 300 }[wUnit()]}" autocomplete="off"></div>
@@ -609,6 +609,7 @@ function sheetHTML() {
       ${row('habitList', I.flame, 'var(--vio)', 'Habits', `${S.habits.length} daily habits`)}
       ${row('workoutEdit', I.dumbbell, 'var(--teal)', 'Workout plan', S.workout.name ? esc(S.workout.name) : 'Not set')}
       ${row('nutGoals', I.food, 'var(--amb)', 'Nutrition goals', `${S.food.goals.cal.toLocaleString()} cal · ${S.food.goals.p} g protein`)}
+      ${row('features', I.plusSq, 'var(--vio)', 'Features', 'Turn sections on or off')}
       ${row('backup', I.shield, 'var(--teal)', 'Backup & restore', lb)}
       ${row('appearance', I.half, 'var(--amb)', 'Appearance', `${PALETTES[S.palette]?.name || 'Midnight'} · ${S.theme ? S.theme[0].toUpperCase() + S.theme.slice(1) : 'Auto'}`)}
       <p class="sub" style="margin:18px 2px 6px">${Object.keys(S.history).length} days of history saved on this phone. Nothing is sent anywhere.</p>
@@ -752,7 +753,7 @@ const act = {
   mood(v) { S.today.mood = S.today.mood === +v ? null : +v; },
   energy(v) { S.today.energy = S.today.energy === +v ? null : +v; },
   txDel(id) { const i = S.tx.findIndex((t) => t.id === id); if (i < 0) return; const [t] = S.tx.splice(i, 1); toast(`${t.label} removed`, () => { S.tx.splice(i, 0, t); render(); }); },
-  sheet(v) { openSheet(v, v === 'workoutEdit' || v === 'appearance' || v === 'nutGoals' ? { from: sheetView === 'you' ? 'you' : null } : {}); return 'nr'; },
+  sheet(v) { openSheet(v, v === 'workoutEdit' || v === 'appearance' || v === 'nutGoals' || v === 'features' ? { from: sheetView === 'you' ? 'you' : null } : {}); return 'nr'; },
   tab(v) { goTab(v); return 'nr'; },
   closeSheet() { closeSheet(); return 'nr'; },
   cat(c) { form.cat = c; refreshSheet(); return 'nr'; },

@@ -1,9 +1,20 @@
 // Progress: XP & levels, achievements, life goals with milestones, evening review, reports, insights, settings.
-import { store, api, SHEETS, ACTS, SUBMITS, PAGES, NORMS, esc, uid, clamp01, avg, sum, today, addDays, parseD, fmtD, lastNDays, seg, card, chead, bar, stat, lineChart, barChart, pageHead, chips, money0 } from './core.js';
+import { store, api, SHEETS, ACTS, SUBMITS, PAGES, NORMS, on, esc, uid, clamp01, avg, sum, today, addDays, parseD, fmtD, lastNDays, seg, card, chead, bar, stat, lineChart, barChart, pageHead, chips, money0 } from './core.js';
 import { insights } from './health.js';
 
 const st = () => store.S;
-NORMS.push((s) => { s.glist ||= []; s.reviews ||= {}; });
+NORMS.push((s) => {
+  s.glist ||= []; s.reviews ||= {};
+  // build 6: trim the app — these start switched off (turn them back on in Settings → Features)
+  if (!s.offSet) { s.off = { networth: true, debts: true, xp: true, journal: true, ...(s.off || {}) }; (s.hidden ||= {}).quote = true; s.offSet = 1; }
+  s.off ||= {};
+});
+const FEATS = [['food', 'Food & nutrition', 'Meals, calories, macros'], ['body', 'Body weight', 'Weight log and trend'], ['journal', 'Journal & gratitude', 'Extra fields in the daily check-in'],
+  ['review', 'Evening review', 'End-of-day reflection'], ['goals', 'Life goals', 'Goals with milestones'], ['xp', 'Levels & achievements', 'XP, levels and badges'],
+  ['savings', 'Savings goals', 'Track saving for something'], ['debts', 'Debts', 'Loans and card balances'], ['networth', 'Accounts & net worth', 'Balances you type in']];
+SHEETS.features = (f) => `${api.title('Features', f.from || null)}<p class="sub" style="margin-top:-8px">Turn off what you don’t use. Nothing is deleted — turn it back on any time.</p>
+  ${FEATS.map(([k, n, d]) => `<button class="set-row press" data-act="feat" data-arg="${k}" role="switch" aria-checked="${on(k)}"><span class="grow"><b>${n}</b><span class="sub">${d}</span></span><span class="sw-tg ${on(k) ? 'on' : ''}"><i></i></span></button>`).join('')}`;
+ACTS.feat = (k) => { const S = st(); S.off[k] = !S.off[k]; if (k === 'food') S.hidden.food = S.off.food; api.render(); api.refreshSheet(); return 'nr'; };
 
 // ---------- XP ----------
 export function xpTotal() {
@@ -73,9 +84,9 @@ SUBMITS['f-lg'] = (_, f) => {
 };
 ACTS.lgMs = (a) => {
   const [gid, mid] = a.split(':'), g = st().glist.find((x) => x.id === gid), m = g?.ms.find((x) => x.id === mid); if (!m) return 'nr';
-  m.done = !m.done; if (m.done) api.toast('+40 XP · milestone done');
+  m.done = !m.done; if (m.done) api.toast(on('xp') ? '+40 XP · milestone done' : 'Milestone done');
 };
-ACTS.lgDone = (id) => { const g = st().glist.find((x) => x.id === id); g.done = !g.done; if (g.done) api.toast(`+150 XP · ${g.title} complete!`); };
+ACTS.lgDone = (id) => { const g = st().glist.find((x) => x.id === id); g.done = !g.done; if (g.done) api.toast(`${on('xp') ? '+150 XP · ' : ''}${g.title} complete!`); };
 
 // ---------- evening review ----------
 SHEETS.review = () => {
@@ -90,7 +101,7 @@ ACTS.rvRate = (v) => { const a = document.getElementById('rvWell')?.value, b = d
 SUBMITS['f-review'] = (_, f) => {
   const S = st(), old = S.reviews[today()] || {};
   S.reviews[today()] = { rating: f.rating ?? old.rating ?? null, well: document.getElementById('rvWell').value.trim(), better: document.getElementById('rvBetter').value.trim(), tomorrow: document.getElementById('rvTom').value.trim() };
-  api.toast(old.well || old.rating ? 'Review updated' : 'Review saved · +20 XP');
+  api.toast(old.well || old.rating ? 'Review updated' : on('xp') ? 'Review saved · +20 XP' : 'Review saved');
 };
 
 // ---------- reports ----------
@@ -163,10 +174,12 @@ PAGES.you = () => {
     ${row('goals', api.I.user, 'var(--sky)', 'Profile & goals', `${S.goals.steps.toLocaleString()} steps · ${money0(S.goals.daily)}/day`)}
     ${row('medList', api.I.pill, 'var(--teal)', 'Medications', `${S.meds.length} saved`)}
     ${row('habitList', api.I.flame, 'var(--vio)', 'Habits', `${S.habits.length} daily habits`)}
-    ${row('nutGoals', api.I.food, 'var(--amb)', 'Nutrition goals', `${S.food.goals.cal.toLocaleString()} cal`)}
+    ${on('food') ? row('nutGoals', api.I.food, 'var(--amb)', 'Nutrition goals', `${S.food.goals.cal.toLocaleString()} cal`) : ''}
     ${row('budgets', api.I.wallet, 'var(--amb)', 'Budgets', `${money0(S.goals.monthly)} a month`)}
+    ${row('features', api.I.plusSq || api.I.gear, 'var(--vio)', 'Features', `${FEATS.filter(([k]) => on(k)).length} of ${FEATS.length} on`)}
     ${row('backup', api.I.shield, 'var(--teal)', 'Backup & restore', lb)}
     ${row('appearance', api.I.half, 'var(--amb)', 'Appearance', 'Light, dark & color themes')}
     ${row('you', api.I.gear, 'var(--mut)', 'All settings', 'Workout plan, erase data')}`);
-  return pageHead('Progress', `Level ${lv.L} · ${earned.length} achievements`) + `<div class="pg">${lvl}${review}${report()}${goals}${insC}${ach}${set}</div>`;
+  return pageHead('Progress', on('xp') ? `Level ${lv.L} · ${earned.length} achievements` : new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }))
+    + `<div class="pg">${on('xp') ? lvl : ''}${on('review') ? review : ''}${report()}${on('goals') ? goals : ''}${insC}${on('xp') ? ach : ''}${set}</div>`;
 };

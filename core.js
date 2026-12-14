@@ -86,4 +86,6 @@ export function barChart(vals, labels, { h = 110, color = 'var(--amb)', fmt = (v
 }
 // medications scheduled on a date (no days set = every day)
 export const medsOn = (s, k) => s.meds.filter((m) => !m.days?.length || m.days.includes(parseD(k).getDay()));
+// optional features the user can switch off in Settings → Features
+export const on = (k) => !store.S?.off?.[k];
 export const dayLetter = (k) => 'SMTWTFS'[parseD(k).getDay()];

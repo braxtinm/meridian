@@ -1,5 +1,5 @@
 // Finances: transactions & income, category budgets, bills & subscriptions, savings goals, debts, accounts & net worth, reports.
-import { store, api, SHEETS, ACTS, SUBMITS, PAGES, NORMS, esc, uid, clamp01, sum, num, money, money0, today, addDays, parseD, dkey, fmtD, occursOn, seg, card, chead, bar, stat, barChart, pageHead, chips, weekStart } from './core.js';
+import { store, api, SHEETS, ACTS, SUBMITS, PAGES, NORMS, on, esc, uid, clamp01, sum, num, money, money0, today, addDays, parseD, dkey, fmtD, occursOn, seg, card, chead, bar, stat, barChart, pageHead, chips, weekStart } from './core.js';
 
 const st = () => store.S;
 NORMS.push((s) => { s.bills ||= []; s.budgets ||= {}; s.savings ||= []; s.debts ||= []; s.accounts ||= []; s.tx ||= []; });
@@ -204,7 +204,7 @@ function overview() {
   const up = S.bills.map((b) => ({ b, k: nextDue(b) })).filter((x) => x.k && x.k <= addDays(today(), 14)).sort((a, b) => (a.k < b.k ? -1 : 1));
   const bills = card(`${chead('Bills due soon', '<button class="w-link" data-act="mSeg" data-arg="bills">All bills</button>')}${up.map(({ b, k }) => `<div class="set-row"><button class="plain grow press" data-act="billOpen" data-arg="${b.id}"><b>${esc(b.name)} · ${money(b.amt)}</b><span class="sub" style="color:${dueCol(k)}">${dueTxt(k)}</span></button><button class="btn soft press" data-act="billPay" data-arg="${b.id}">Paid</button></div>`).join('') || '<p class="sub" style="margin:0">Nothing due in the next two weeks.</p>'}`);
   const nw = card(`${chead('Net worth', '<button class="w-link" data-act="mSeg" data-arg="plan">Details</button>')}<div class="big num" style="color:${netWorth() < 0 ? 'var(--rose)' : 'inherit'}">${money0(netWorth())}</div><div class="sub" style="margin-top:4px">${money0(sum(S.accounts.map((a) => a.bal)))} in ${S.accounts.length} accounts − ${money0(sum(S.debts.map((d) => d.bal)))} owed</div>`);
-  return top + bills + catC + chart + nw;
+  return top + bills + catC + chart + (on('networth') ? nw : '');
 }
 function activity() {
   const S = st(), xs = inMonth(month).slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
@@ -236,11 +236,12 @@ function planPage() {
     ${S.accounts.map((a) => `<button class="tx press plain" style="width:100%" data-act="acctOpen" data-arg="${a.id}"><span>${esc(a.name)} <span class="mut" style="font-size:12px">· ${ACCT.find(([k]) => k === a.type)?.[1] || ''}${a.at ? ' · updated ' + new Date(a.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}</span></span><span>${money(a.bal)}</span></button>`).join('')}
     ${S.debts.length ? `<div class="tx"><span>Debts</span><span style="color:var(--rose)">−${money(sum(S.debts.map((d) => d.bal)))}</span></div>` : ''}
     ${!S.accounts.length ? '<p class="sub" style="margin:0">Add accounts and type in their balances to track your net worth.</p>' : ''}`);
-  return sv + db + ac;
+  return (on('savings') ? sv : '') + (on('debts') ? db : '') + (on('networth') ? ac : '');
 }
 ACTS.mSeg = (k) => { mSeg = k; scrollTo(0, 0); };
+const planOn = () => on('savings') || on('debts') || on('networth');
 PAGES.money = () => pageHead('Finances', 'Private · on this phone only')
-  + seg('mSeg', [['overview', 'Overview'], ['activity', 'Activity'], ['bills', 'Bills'], ['plan', 'Plan']], mSeg)
+  + seg('mSeg', [['overview', 'Overview'], ['activity', 'Activity'], ['bills', 'Bills'], ...(planOn() ? [['plan', 'Goals']] : [])], (mSeg = mSeg === 'plan' && !planOn() ? 'overview' : mSeg))
   + (mSeg === 'overview' || mSeg === 'activity' ? monthNav() : '')
   + `<div class="pg">${{ overview, activity, bills: billsPage, plan: planPage }[mSeg]()}</div>`;
 
@@ -307,30 +308,33 @@ const GUESS = [[/uber|lyft|shell|chevron|exxon|bp\b|gas|fuel|parking|transit|met
   [/amazon|target|best buy|store|shop|mall/i, 'Shopping'], [/pharmacy|cvs|walgreens|doctor|dental|clinic|hospital|gym|fitness/i, 'Health'], [/netflix|spotify|hulu|disney|movie|cinema|steam|playstation|xbox|ticket/i, 'Fun'],
   [/rent|mortgage|electric|water|utility|internet|comcast|verizon|at&t|t-mobile|insurance|phone/i, 'Bills']];
 const guessCat = (l) => (GUESS.find(([re]) => re.test(l)) || [, 'Other'])[1];
+const TRANSFER = /\btransfer\b|\bxfer\b|\btfr\b|keep the change/i;
 const isDup = (x) => st().tx.some((t) => t.date === x.date && Math.abs(t.amt - Math.abs(x.amt)) < 0.005 && (t.label === x.label || t.bank));
 document.addEventListener('change', async (e) => {
   if (e.target.id !== 'csvFile' || !e.target.files[0]) return;
   const f = e.target.files[0];
-  try { const rows = parseBank(await f.text()); if (!rows.length) { api.openSheet('bankHelp'); } else { imp = { rows, flip: false, name: f.name }; api.openSheet('bankImport'); } }
+  try { const rows = parseBank(await f.text()); if (!rows.length) { api.openSheet('bankHelp'); } else { imp = { rows, flip: false, keepTr: false, name: f.name }; api.openSheet('bankImport'); } }
   catch (err) { api.toast('Couldn’t read that file'); }
   e.target.value = '';
 });
 SHEETS.bankImport = () => {
   if (!imp) return '';
-  const rows = imp.rows.map((x) => ({ ...x, amt: imp.flip ? -x.amt : x.amt })), news = rows.filter((x) => !isDup({ ...x, amt: Math.abs(x.amt) }));
+  const all = imp.rows.map((x) => ({ ...x, amt: imp.flip ? -x.amt : x.amt })), rows = all.filter((x) => imp.keepTr || !TRANSFER.test(x.label)), tr = all.length - rows.length, news = rows.filter((x) => !isDup({ ...x, amt: Math.abs(x.amt) }));
   const out = news.filter((x) => x.amt < 0), inn = news.filter((x) => x.amt > 0);
-  return `${api.title('Import bank file')}<p class="sub" style="margin-top:-8px">${esc(imp.name)} · ${rows.length} rows${rows.length - news.length ? ` · ${rows.length - news.length} already added` : ''}</p>
+  return `${api.title('Import bank file')}<p class="sub" style="margin-top:-8px">${esc(imp.name)} · ${rows.length} rows${rows.length - news.length ? ` · ${rows.length - news.length} already added` : ''}${tr ? ` · ${tr} transfers skipped` : ''}</p>
     <div class="stats3">${stat(out.length, 'Expenses')}${stat(inn.length, 'Income')}${stat(money0(sum(out.map((x) => -x.amt))), 'Spent')}</div>
     <div class="field" style="margin-top:14px"><label>Preview</label>${news.slice(0, 6).map((x) => `<div class="tx"><span>${fmtD(x.date)} · ${esc(x.label)} <span class="mut" style="font-size:12px">· ${x.amt > 0 ? 'Income' : guessCat(x.label)}</span></span><span style="color:${x.amt > 0 ? 'var(--teal)' : 'inherit'}">${x.amt > 0 ? '+' : ''}${money(Math.abs(x.amt))}</span></div>`).join('') || '<p class="sub">Nothing new in this file.</p>'}</div>
     <p class="sub">Spending showing as income? Tap below to swap them.</p>${chips('bankFlip', [['1', 'Swap expenses and income']], imp.flip ? '1' : '')}
+    ${tr || imp.keepTr ? `<p class="sub" style="margin-top:12px">Transfers between your own accounts are skipped so they don’t count as income or spending.</p>${chips('bankTr', [['1', 'Include transfers']], imp.keepTr ? '1' : '')}` : ''}
     <div class="sheet-actions"><button class="btn soft" data-act="closeSheet">Cancel</button><button class="btn primary" data-act="bankDo" ${news.length ? '' : 'disabled'}>Import ${news.length}</button></div>`;
 };
+ACTS.bankTr = () => { imp.keepTr = !imp.keepTr; api.refreshSheet(); return 'nr'; };
 ACTS.bankFlip = () => { imp.flip = !imp.flip; api.refreshSheet(); return 'nr'; };
 ACTS.bankDo = () => {
   const S = st(); let n = 0;
   const dup = imp.rows.map((x) => isDup({ date: x.date, label: x.label, amt: Math.abs(x.amt) }));
   imp.rows.forEach((x, i) => {
-    const amt = imp.flip ? -x.amt : x.amt; if (dup[i]) return;
+    const amt = imp.flip ? -x.amt : x.amt; if (dup[i] || (!imp.keepTr && TRANSFER.test(x.label))) return;
     S.tx.push({ id: uid(), date: x.date, type: amt > 0 ? 'income' : 'expense', label: x.label, cat: amt > 0 ? 'Other' : guessCat(x.label), amt: r2(Math.abs(amt)), bank: 1 }); n++;
   });
   imp = null; api.closeSheet(); api.toast(`${n} transactions imported`);
