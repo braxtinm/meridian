@@ -7,7 +7,7 @@ import './money.js';
 import './progress.js';
 
 const KEY = 'meridian.proto.v1'; // storage key kept from the prototype so existing data carries over
-const PREV = 'meridian.prev', RESCUE = 'meridian.rescue'; // automatic copy of yesterday / data that failed to open
+const PREV = 'meridian.prev', RESCUE = 'meridian.rescue', SNAPS = 'meridian.snaps'; // + weekly automatic copies // automatic copy of yesterday / data that failed to open
 let loadFailed = false;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -159,7 +159,7 @@ function dayScore(s) {
   s.habits.forEach((h) => parts.push(+!!h.done));
   s.trackers.forEach((k) => parts.push(clamp01((t.counts?.[k.id] || 0) / k.goal)));
   parts.push(clamp01(t.waterMl / s.goals.waterMl), clamp01(t.steps / s.goals.steps), +!!t.workoutDone, (t.mood ? 0.5 : 0) + (t.energy ? 0.5 : 0));
-  parts.push(spentOn(s, s.day) <= s.goals.daily ? 1 : 0);
+  if (!s.off?.money) parts.push(spentOn(s, s.day) <= s.goals.daily ? 1 : 0);
   return avg(parts);
 }
 // New day: archive yesterday into history (kept forever), then reset the daily fields.
@@ -222,7 +222,7 @@ function scores() {
   const mind = [checkin];
   if (S.habits.length) mind.push(S.habits.filter((h) => h.done).length / S.habits.length);
   if (meds.length) mind.push(meds.filter((m) => m.taken).length / meds.length);
-  const items = [...meds.map((m) => +!!m.taken), ...S.habits.map((h) => +!!h.done), ...S.trackers.map((k) => clamp01((t.counts[k.id] || 0) / k.goal)), water, steps, workout, checkin, spent <= S.goals.daily ? 1 : 0];
+  const items = [...meds.map((m) => +!!m.taken), ...S.habits.map((h) => +!!h.done), ...S.trackers.map((k) => clamp01((t.counts[k.id] || 0) / k.goal)), water, steps, workout, checkin, ...(S.off?.money ? [] : [spent <= S.goals.daily ? 1 : 0])];
   return {
     total: avg(items), done: items.filter((v) => v >= 1).length, count: items.length,
     body: (water + steps + workout) / 3, mind: avg(mind),
@@ -264,6 +264,7 @@ function renderHero() {
   $('#hero').hidden = !!S.hidden.today; $('#wxBtn').hidden = !!S.hidden.weather; if (S.hidden.weather) $('#wxHours').hidden = true;
   $('#lgBodyT').textContent = Math.round(sc.body * 100) + '%';
   $('#lgMindT').textContent = Math.round(sc.mind * 100) + '%';
+  $('#lgMoney').hidden = !!S.off?.money;
   $('#lgMoneyT').textContent = sc.left > 0 ? `${money(sc.left)} left` : `${money(sc.spent - S.goals.daily)} over`;
 }
 function countTo(el, from, to) {
@@ -464,7 +465,7 @@ function renderWidgets() {
   // keep order in sync with trackers
   S.trackers.forEach((k) => { if (!S.order.includes('t:' + k.id)) S.order.push('t:' + k.id); });
   S.order = S.order.filter((id) => !id.startsWith('t:') || S.trackers.some((k) => 't:' + k.id === id));
-  const ids = S.order.filter((id) => !S.hidden[id] && !(id === 'food' && S.off?.food) && (W[id] || CARDS[id] || id.startsWith('t:')));
+  const ids = S.order.filter((id) => !S.hidden[id] && !(id === 'food' && S.off?.food) && !(id === 'money' && S.off?.money) && (W[id] || CARDS[id] || id.startsWith('t:')));
   const body = (id) => (id.startsWith('t:') ? trackerCard(S.trackers.find((k) => 't:' + k.id === id)) : (W[id] || CARDS[id])());
   $('#widgets').innerHTML = (editing ? '' : backupBanner()) + ids.map((id, i) => {
     const ctl = editing ? `<div class="ctl"><span class="name">${esc(label(id))}</span>
@@ -486,6 +487,8 @@ function tween(root) {
 }
 let tab = 'home';
 function renderPage() {
+  if (tab === 'money' && S.off?.money) tab = 'home';
+  document.querySelector('.tab[data-tab="money"]').hidden = !!S.off?.money;
   const home = tab === 'home';
   $('#home').hidden = !home; $('#page').hidden = home;
   if (!home) $('#page').innerHTML = (PAGES[tab] || (() => ''))();
@@ -517,8 +520,8 @@ function goalsFields() {
     ${form.unit === 'bottles' ? `<div class="field"><label for="gBottle">Bottle size (oz)</label><input id="gBottle" inputmode="decimal" value="${S.units.bottleOz || 16.9}"></div>` : ''}
     <div class="field"><label for="gWater">Daily water goal (${wLabel(2, form.unit)})</label><div class="trk-row"><input id="gWater" inputmode="decimal" value="${wNum(g.waterMl, form.unit)}" style="flex:1"><button type="button" class="chip press" data-act="gallon">1 gallon</button></div></div>
     <div class="field"><label for="gSteps">Daily step goal</label><input id="gSteps" inputmode="numeric" value="${g.steps}"></div>
-    <div class="grid2"><div class="field"><label for="gDaily">Daily spending budget ($)</label><input id="gDaily" inputmode="decimal" value="${g.daily}"></div>
-    <div class="field"><label for="gMonthly">Monthly budget ($)</label><input id="gMonthly" inputmode="decimal" value="${g.monthly}"></div></div>`;
+    ${S.off?.money ? '' : `<div class="grid2"><div class="field"><label for="gDaily">Daily spending budget ($)</label><input id="gDaily" inputmode="decimal" value="${g.daily}"></div>
+    <div class="field"><label for="gMonthly">Monthly budget ($)</label><input id="gMonthly" inputmode="decimal" value="${g.monthly}"></div></div>`}`;
 }
 function readGoals() {
   const n = (id) => parseFloat(($(id)?.value || '').replace(/[^0-9.]/g, ''));
@@ -543,7 +546,7 @@ function sheetHTML() {
       <p class="note">Start fresh clears the sample data (including anything you logged while testing). Your medications, events and workout plan can be added from the Home cards.</p>
       <div class="sheet-actions"><button type="button" class="btn soft" data-act="keepSample">Keep sample</button><button class="btn primary">Start fresh</button></div></form>`;
   }
-  if (v === 'menu') return `<h2 id="sheetTitle">Quick add</h2><div class="qa">${QA.filter(([k]) => !(k === 'foodAdd' && S.off?.food) && !(k === 'weightAdd' && S.off?.body)).map(([k, n, ic, c]) => `<button class="press" data-act="sheet" data-arg="${k}"><span class="ic" style="color:${c};background:var(--gl)">${ic}</span>${n}</button>`).join('')}</div>`;
+  if (v === 'menu') return `<h2 id="sheetTitle">Quick add</h2><div class="qa">${QA.filter(([k]) => !((k === 'expense' || k === 'income') && S.off?.money) && !(k === 'foodAdd' && S.off?.food) && !(k === 'weightAdd' && S.off?.body)).map(([k, n, ic, c]) => `<button class="press" data-act="sheet" data-arg="${k}"><span class="ic" style="color:${c};background:var(--gl)">${ic}</span>${n}</button>`).join('')}</div>`;
   if (v === 'water') return `${title('Log water')}<div class="chips" style="margin-bottom:16px">${wSheetChips().map((n) => `<button class="chip press" data-act="water" data-arg="${wToMl(n)}" data-close="1">${half(n)} ${wLabel(n)}</button>`).join('')}</div>
     ${S.today.waterLog.length ? `<div class="field"><label>Today’s entries</label>${S.today.waterLog.map((ml, i) => `<div class="tx"><span>${wShow(ml)} ${wLabel(wNum(ml))}</span><button class="x" data-act="waterDel" data-arg="${i}" aria-label="Remove ${wShow(ml)} ${wLabel(wNum(ml))}">×</button></div>`).join('')}</div>` : ''}
     <form id="f-water"><div class="field"><label for="wAmt">Custom amount (${wLabel(2)})</label><input id="wAmt" inputmode="decimal" placeholder="e.g. ${{ cups: 1.5, bottles: 1, oz: 10, ml: 300 }[wUnit()]}" autocomplete="off"></div>
@@ -604,7 +607,7 @@ function sheetHTML() {
     const lb = S.lastBackup ? `Last backup ${new Date(S.lastBackup).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'No backup yet';
     const row = (arg, ic, c, t, sub) => `<button class="set-row press" data-act="sheet" data-arg="${arg}"><span class="ic" style="color:${c}">${ic}</span><span class="grow"><b>${t}</b><span class="sub">${sub}</span></span><span class="mut" style="width:18px">${I.chev}</span></button>`;
     return `<h2 id="sheetTitle">Settings</h2>
-      ${row('goals', I.user, 'var(--sky)', 'Profile & goals', `Water ${wShow(S.goals.waterMl)} ${wLabel(wNum(S.goals.waterMl))} · ${S.goals.steps.toLocaleString()} steps · ${money(S.goals.daily)}/day`)}
+      ${row('goals', I.user, 'var(--sky)', 'Profile & goals', `Water ${wShow(S.goals.waterMl)} ${wLabel(wNum(S.goals.waterMl))} · ${S.goals.steps.toLocaleString()} steps${S.off?.money ? '' : ` · ${money(S.goals.daily)}/day`}`)}
       ${row('medList', I.pill, 'var(--teal)', 'Medications', `${S.meds.length} saved`)}
       ${row('habitList', I.flame, 'var(--vio)', 'Habits', `${S.habits.length} daily habits`)}
       ${row('workoutEdit', I.dumbbell, 'var(--teal)', 'Workout plan', S.workout.name ? esc(S.workout.name) : 'Not set')}
@@ -633,13 +636,21 @@ function sheetHTML() {
     <form id="f-habit" style="margin-top:14px"><div class="field"><label for="hName">New habit</label><input id="hName" maxlength="40" required placeholder="e.g. Apply sunscreen"></div>
     <div class="chips" style="margin-bottom:14px">${SUGGESTED.filter((n) => !S.habits.some((h) => h.name === n)).slice(0, 6).map((n) => `<button type="button" class="chip press" data-act="habitAdd" data-arg="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>
     ${actions('Add habit')}</form>`;
+  if (v === 'backupDue') {
+    const days = S.lastBackup ? Math.floor((Date.now() - S.lastBackup) / 864e5) : null;
+    return `<h2 id="sheetTitle">Weekly backup</h2><p class="note">${days === null ? 'You haven’t saved a backup yet.' : `Your last backup was ${days} days ago.`} One tap saves everything to a file — pick <b>Save to Files → iCloud Drive</b> so it’s safe even if something happens to the app.</p>
+      <div class="sheet-actions" style="margin-top:14px"><button class="btn soft" data-act="closeSheet">Later</button>${pendingBackup ? '<button class="btn primary" data-act="sharePending">Save backup file</button>' : '<button class="btn primary" data-act="backupNow">Save backup</button>'}</div>
+      <p class="sub" style="margin-top:12px;font-size:12px">The app also keeps its own copy each week, but that copy lives in the app — iCloud is the safe place.</p>`;
+  }
   if (v === 'backup') {
+    const snaps = getSnaps();
     const lb = S.lastBackup ? new Date(S.lastBackup).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never';
     return `${title('Backup & restore', 'you')}<p class="note">Saves everything in one file. Choose <b>Save to Files</b> and pick iCloud Drive to keep it safe. Last backup: <b>${lb}</b>.</p>
       <div class="field" style="margin-top:14px"><label for="bPass">Password (optional — encrypts the file)</label><input id="bPass" type="password" autocomplete="new-password" placeholder="Leave blank for no password"></div>
       <div class="sheet-actions">${pendingBackup ? '<button class="btn primary" data-act="sharePending">Save backup file</button>' : '<button class="btn primary" data-act="backupNow">Back up now</button>'}</div>
       <h2 style="margin-top:26px;font-size:17px">Restore</h2><p class="sub" style="margin-top:-8px">Replaces what’s on this phone with a backup file.</p>
       <div class="field"><label for="rPass">Backup password (if it has one)</label><input id="rPass" type="password" autocomplete="off"></div>
+      ${snaps.length ? `<div class="field"><label>Automatic weekly copies (kept in the app)</label>${snaps.map((x, i) => `<div class="set-row"><span class="grow"><b>${new Date(x.at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</b></span><button class="btn soft press" data-act="restoreSnap" data-arg="${i}">Restore</button></div>`).join('')}</div>` : ''}
       ${localStorage.getItem(PREV) ? '<button class="ghost" style="margin-bottom:8px" data-act="restorePrev">Undo to the automatic copy from the start of today…</button>' : ''}
       <label class="btn soft press" style="width:100%">Choose backup file<input id="rFile" type="file" accept=".json,application/json" class="sr"></label>`;
   }
@@ -715,7 +726,7 @@ async function backupNow() {
   try {
     if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: 'Meridian backup' });
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
-    S.lastBackup = Date.now(); save(); refreshSheet(); renderWidgets(); toast('Backup created');
+    S.lastBackup = Date.now(); save(); if (sheetView === 'backupDue') closeSheet(); else refreshSheet(); renderWidgets(); toast('Backup saved');
   } catch (e) {
     if (e?.name === 'NotAllowedError') { pendingBackup = file; refreshSheet(); toast('Backup ready — tap “Save backup file”'); }
     else if (e?.name !== 'AbortError') toast('Backup could not be saved');
@@ -723,7 +734,7 @@ async function backupNow() {
 }
 let pendingBackup = null;
 async function sharePending() {
-  try { await navigator.share({ files: [pendingBackup], title: 'Meridian backup' }); pendingBackup = null; S.lastBackup = Date.now(); save(); refreshSheet(); renderWidgets(); toast('Backup created'); }
+  try { await navigator.share({ files: [pendingBackup], title: 'Meridian backup' }); pendingBackup = null; S.lastBackup = Date.now(); save(); if (sheetView === 'backupDue') closeSheet(); else refreshSheet(); renderWidgets(); toast('Backup created'); }
   catch (e) { if (e?.name !== 'AbortError') toast('Backup could not be saved'); }
 }
 async function restoreFrom(file) {
@@ -787,6 +798,12 @@ const act = {
   habitDel(id) { const i = S.habits.findIndex((h) => h.id === id), [h] = S.habits.splice(i, 1); toast(`${h.name} deleted`, () => { S.habits.splice(i, 0, h); render(); refreshSheet(); }); },
   habitAdd(n) { if (!S.habits.some((h) => h.name === n)) S.habits.push({ id: uid(), name: n, done: false, streak: 0, best: 0 }); },
   backupNow() { backupNow(); return 'nr'; },
+  restoreSnap(i, el) {
+    if (!armed(el, 'Tap again')) return 'nr';
+    try { const s = migrate(JSON.parse(getSnaps()[+i].data)); if (!s) throw 0; if (s.day !== todayKey()) rollDay(s); setS(s); loadFailed = false; save(); sheetView = null; closeSheet(); firstPaint = true; applyTheme(); render(); toast('Restored'); }
+    catch (e) { toast('That copy couldn’t be opened'); }
+    return 'nr';
+  },
   restorePrev(_, el) {
     if (!armed(el, 'Tap again — replaces today’s changes with the automatic copy')) return 'nr';
     try { const s = migrate(JSON.parse(localStorage.getItem(PREV))); if (!s) throw 0; if (s.day !== todayKey()) rollDay(s); setS(s); loadFailed = false; save(); sheetView = null; closeSheet(); firstPaint = true; applyTheme(); render(); toast('Restored'); }
@@ -883,7 +900,24 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { i
 // minute tick: greeting, due/missed states and the day roll-over stay current while the app is open
 const safeRoll = () => { try { localStorage.setItem(PREV, JSON.stringify(S)); } catch (e) { /* full */ } try { rollDay(S); } catch (e) { console.error(e); S.day = todayKey(); } };
 setInterval(() => { if (S.day !== todayKey()) { safeRoll(); render(); } else if (!sheetView) { if (tab === 'home') renderWidgets(); else renderPage(); } renderHeader(); }, 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.day !== todayKey()) safeRoll(); render(); renderWeather(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.day !== todayKey()) safeRoll(); render(); weekly(); renderWeather(); } });
+
+// ---------- automatic weekly copies + weekly backup reminder ----------
+const getSnaps = () => { try { return JSON.parse(localStorage.getItem(SNAPS)) || []; } catch (e) { return []; } };
+function weeklySnapshot() {
+  if (loadFailed || !S.profile) return;
+  const snaps = getSnaps();
+  if (snaps.length && Date.now() - snaps[0].at < 7 * 864e5) return;
+  snaps.unshift({ at: Date.now(), data: JSON.stringify(S) });
+  try { localStorage.setItem(SNAPS, JSON.stringify(snaps.slice(0, 4))); } catch (e) { try { localStorage.setItem(SNAPS, JSON.stringify(snaps.slice(0, 1))); } catch (_) { /* full */ } }
+}
+function backupDue() {
+  if (loadFailed || !S.profile || sheetView || S.backupAsk === todayKey()) return;
+  const days = S.lastBackup ? (Date.now() - S.lastBackup) / 864e5 : null;
+  if (days === null ? Object.keys(S.history).length < 2 : days < 7) return;
+  S.backupAsk = todayKey(); save(); openSheet('backupDue');
+}
+function weekly() { weeklySnapshot(); backupDue(); }
 
 // ---------- shared with section modules ----------
 Object.assign(api, {
@@ -899,6 +933,7 @@ render();
 renderWeather();
 if (loadFailed) toast('Your data couldn’t be opened — it’s kept safe. Don’t start fresh; tell Claude.');
 else if (!S.profile) startSetup();
+else setTimeout(weekly, 1200);
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;

@@ -8,8 +8,9 @@ NORMS.push((s) => {
   // build 6: trim the app — these start switched off (turn them back on in Settings → Features)
   if (!s.offSet) { s.off = { networth: true, debts: true, xp: true, journal: true, ...(s.off || {}) }; (s.hidden ||= {}).quote = true; s.offSet = 1; }
   s.off ||= {};
+  if (!s.moneyOffSet) { s.off.money = true; s.moneyOffSet = 1; } // build 7: Finances switched off (turn back on in Features)
 });
-const FEATS = [['food', 'Food & nutrition', 'Meals, calories, macros'], ['body', 'Body weight', 'Weight log and trend'], ['journal', 'Journal & gratitude', 'Extra fields in the daily check-in'],
+const FEATS = [['money', 'Finances', 'Spending, bills and budgets tab'], ['food', 'Food & nutrition', 'Meals, calories, macros'], ['body', 'Body weight', 'Weight log and trend'], ['journal', 'Journal & gratitude', 'Extra fields in the daily check-in'],
   ['review', 'Evening review', 'End-of-day reflection'], ['goals', 'Life goals', 'Goals with milestones'], ['xp', 'Levels & achievements', 'XP, levels and badges'],
   ['savings', 'Savings goals', 'Track saving for something'], ['debts', 'Debts', 'Loans and card balances'], ['networth', 'Accounts & net worth', 'Balances you type in']];
 SHEETS.features = (f) => `${api.title('Features', f.from || null)}<p class="sub" style="margin-top:-8px">Turn off what you don’t use. Nothing is deleted — turn it back on any time.</p>
@@ -35,7 +36,7 @@ export const levelOf = (xp) => { const L = Math.floor((1 + Math.sqrt(1 + (8 * xp
 // ---------- achievements ----------
 const maxStreak = () => Math.max(0, ...st().habits.map((h) => h.best || h.streak || 0));
 const gallonDays = () => { const S = st(), g = 128 * 29.5735 - 40; return Object.values(S.history).filter((h) => h.waterMl >= g).length + (S.today.waterMl >= g ? 1 : 0); };
-const ACH = [
+const ACH_ALL = [
   ['first-day', 'Day one', 'Finish your first full day', () => Object.keys(st().history).length >= 1],
   ['week', 'One week in', 'Use Meridian for 7 days', () => Object.keys(st().history).length >= 7],
   ['month', 'Habit of tracking', 'Use Meridian for 30 days', () => Object.keys(st().history).length >= 30],
@@ -56,6 +57,8 @@ const ACH = [
   ['goal', 'Goal getter', 'Complete a life goal', () => st().glist.some((g) => g.done)],
   ['backup', 'Safe keeper', 'Make a backup', () => !!st().lastBackup],
 ];
+const ACH_MONEY = { budget: 'money', saver: 'savings', debtfree: 'debts' };
+const achList = () => ACH_ALL.filter(([id]) => !ACH_MONEY[id] || (on('money') && on(ACH_MONEY[id])));
 
 // ---------- life goals ----------
 const AREAS = ['Health', 'Fitness', 'Money', 'Mind', 'Career', 'Relationships', 'Other'];
@@ -130,7 +133,7 @@ function report() {
   const wv = (ml) => (ml == null ? '—' : `${api.wShow(ml)} ${api.wLabel(api.wNum(ml))}`);
   return card(`${chead('Report', seg('rRange', [['week', 'Week'], ['month', 'Month'], ['year', 'Year']], rRange))}
     <div class="field" style="margin:0"><label>Daily score</label>${logged ? chart : '<p class="sub chart-empty">Scores appear after your first full day.</p>'}</div>
-    <div class="stats3" style="margin-top:12px">${stat(sc != null ? Math.round(sc) + '%' : '—', 'Avg score')}${stat(wo, 'Workouts')}${stat(money0(spent), 'Spent')}</div>
+    <div class="stats3" style="margin-top:12px">${stat(sc != null ? Math.round(sc) + '%' : '—', 'Avg score')}${stat(wo, 'Workouts')}${on('money') ? stat(money0(spent), 'Spent') : stat(rows.filter((r) => S.well[r.d] && (S.well[r.d].sleepH != null || S.well[r.d].stress)).length, 'Check-ins')}</div>
     <div class="stats3" style="margin-top:10px">${stat(hab != null ? Math.round(hab * 100) + '%' : '—', 'Habits done')}${stat(wv(water), 'Water / day')}${stat(sleep != null ? sleep.toFixed(1) + ' h' : '—', 'Sleep')}</div>
     <div class="stats3" style="margin-top:10px">${stat(mood != null ? mood.toFixed(1) + '/5' : '—', 'Mood')}${stat(logged, 'Days tracked')}${stat(Object.keys(S.reviews).filter((d) => d >= addDays(today(), -n + 1)).length, 'Reviews')}</div>`);
 }
@@ -145,7 +148,7 @@ function moreInsights() {
   }
   const m = today().slice(0, 7), by = {}; S.tx.filter((t) => t.type !== 'income' && t.date.startsWith(m)).forEach((t) => { by[t.cat] = (by[t.cat] || 0) + t.amt; });
   const top = Object.entries(by).sort((a, b) => b[1] - a[1])[0];
-  if (top && top[1] > 0) out.push(`${top[0]} is your biggest spending category this month at ${money0(top[1])}.`);
+  if (on('money') && top && top[1] > 0) out.push(`${top[0]} is your biggest spending category this month at ${money0(top[1])}.`);
   const hs = S.habits.filter((h) => h.streak >= 3).sort((a, b) => b.streak - a.streak)[0];
   if (hs) out.push(`Your longest active streak: ${hs.name} — ${hs.streak} days. Keep it going.`);
   return out;
@@ -154,7 +157,7 @@ function moreInsights() {
 // ---------- page ----------
 const row = (arg, ic, c, t, sub) => `<button class="set-row press" data-act="sheet" data-arg="${arg}"><span class="ic" style="color:${c}">${ic}</span><span class="grow"><b>${t}</b><span class="sub">${sub}</span></span><span class="mut" style="width:18px">${api.I.chev}</span></button>`;
 PAGES.you = () => {
-  const S = st(), xp = xpTotal(), lv = levelOf(xp), earned = ACH.filter((a) => a[3]());
+  const S = st(), xp = xpTotal(), lv = levelOf(xp), earned = achList().filter((a) => a[3]());
   const lvl = card(`<div class="lvl"><div class="lvl-badge"><small>Level</small><b class="num">${lv.L}</b></div><div class="grow"><b style="font-size:17px">${S.profile?.name ? esc(S.profile.name) : 'Your progress'}</b>
     <div class="sub">${xp.toLocaleString()} XP · ${lv.need - lv.into} XP to level ${lv.L + 1}</div>${bar(lv.into / lv.need, 'var(--vio)')}</div></div>
     <p class="sub" style="margin:4px 0 0;font-size:12px">Earn XP for daily scores, habits, workouts, check-ins, food logs, reviews and goals.</p>`);
@@ -168,14 +171,14 @@ PAGES.you = () => {
       ${g.done ? '' : g.ms.map((m) => `<button class="ms press ${m.done ? 'on' : ''}" data-act="lgMs" data-arg="${g.id}:${m.id}" aria-pressed="${m.done}"><span class="chk">${api.I.check}</span>${esc(m.t)}</button>`).join('')}</div>`; }).join('') || '<p class="sub" style="margin:0">Set a bigger goal and break it into milestones.</p>'}`);
   const ins = moreInsights();
   const insC = card(`${chead(`<span style="color:var(--amb)">${api.I.pulse}</span>Insights`)}${ins.length ? ins.map((x) => `<p class="ins">${esc(x)}</p>`).join('') : '<p class="sub" style="margin:0">Insights appear as you log more days.</p>'}`);
-  const ach = card(`${chead(`<span style="color:var(--amb)">${api.I.trophy}</span>Achievements`, `<span class="sub">${earned.length}/${ACH.length}</span>`)}<div class="ach">${ACH.map((a) => { const on = earned.includes(a); return `<div class="${on ? 'on' : ''}" title="${a[2]}"><span>${on ? api.I.trophy : api.I.target}</span><b>${a[1]}</b><small>${a[2]}</small></div>`; }).join('')}</div>`);
+  const ach = card(`${chead(`<span style="color:var(--amb)">${api.I.trophy}</span>Achievements`, `<span class="sub">${earned.length}/${achList().length}</span>`)}<div class="ach">${achList().map((a) => { const on = earned.includes(a); return `<div class="${on ? 'on' : ''}" title="${a[2]}"><span>${on ? api.I.trophy : api.I.target}</span><b>${a[1]}</b><small>${a[2]}</small></div>`; }).join('')}</div>`);
   const lb = S.lastBackup ? `Last backup ${new Date(S.lastBackup).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'No backup yet';
   const set = card(`${chead(`<span style="color:var(--mut)">${api.I.gear}</span>Settings`)}
-    ${row('goals', api.I.user, 'var(--sky)', 'Profile & goals', `${S.goals.steps.toLocaleString()} steps · ${money0(S.goals.daily)}/day`)}
+    ${row('goals', api.I.user, 'var(--sky)', 'Profile & goals', `${S.goals.steps.toLocaleString()} steps · ${on('money') ? money0(S.goals.daily) + '/day' : 'water & more'}`)}
     ${row('medList', api.I.pill, 'var(--teal)', 'Medications', `${S.meds.length} saved`)}
     ${row('habitList', api.I.flame, 'var(--vio)', 'Habits', `${S.habits.length} daily habits`)}
     ${on('food') ? row('nutGoals', api.I.food, 'var(--amb)', 'Nutrition goals', `${S.food.goals.cal.toLocaleString()} cal`) : ''}
-    ${row('budgets', api.I.wallet, 'var(--amb)', 'Budgets', `${money0(S.goals.monthly)} a month`)}
+    ${!on('money') ? '' : row('budgets', api.I.wallet, 'var(--amb)', 'Budgets', `${money0(S.goals.monthly)} a month`)}
     ${row('features', api.I.plusSq || api.I.gear, 'var(--vio)', 'Features', `${FEATS.filter(([k]) => on(k)).length} of ${FEATS.length} on`)}
     ${row('backup', api.I.shield, 'var(--teal)', 'Backup & restore', lb)}
     ${row('appearance', api.I.half, 'var(--amb)', 'Appearance', 'Light, dark & color themes')}

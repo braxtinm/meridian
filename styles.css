@@ -195,7 +195,7 @@ button{appearance:none;border:0;background:none;padding:0;cursor:pointer}
 
 /* nav + fab */
 .tabbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--safe-b) + 10px);z-index:20;
-  width:min(448px,calc(100% - 24px));display:grid;grid-template-columns:repeat(5,1fr);padding:6px;border-radius:26px;background:var(--nav)}
+  width:min(448px,calc(100% - 24px));display:grid;grid-auto-flow:column;grid-auto-columns:1fr;padding:6px;border-radius:26px;background:var(--nav)}
 .tab{display:flex;flex-direction:column;align-items:center;gap:3px;min-height:52px;justify-content:center;font-size:10.5px;font-weight:600;color:var(--mut);border-radius:20px}
 .tab svg{width:22px;height:22px}
 .tab[aria-current="page"]{color:var(--tx);background:var(--gl2)}

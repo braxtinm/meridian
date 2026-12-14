@@ -7,7 +7,7 @@ let view = 'month', cur = today();
 export function itemsOn(k) {
   const S = st();
   const ev = S.events.filter((e) => occursOn(e, k)).map((e) => ({ kind: 'ev', id: e.id, at: e.at, title: e.title, sub: [e.cat, e.note, e.repeat ? 'repeats ' + e.repeat : ''].filter(Boolean).join(' · '), color: api.CATS[e.cat] || 'var(--sky)' }));
-  const bills = (S.bills || []).filter((b) => occursOn(b, k)).map((b) => ({ kind: 'bill', id: b.id, at: -1, title: b.name, sub: `${money(b.amt)} due${b.paid?.includes(k) ? ' · paid' : ''}`, color: 'var(--amb)', paid: b.paid?.includes(k) }));
+  const bills = (S.off?.money ? [] : S.bills || []).filter((b) => occursOn(b, k)).map((b) => ({ kind: 'bill', id: b.id, at: -1, title: b.name, sub: `${money(b.amt)} due${b.paid?.includes(k) ? ' · paid' : ''}`, color: 'var(--amb)', paid: b.paid?.includes(k) }));
   return [...bills, ...ev].sort((a, b) => a.at - b.at);
 }
 const row = (x) => `<button class="tl-item press" data-act="${x.kind === 'ev' ? 'evEdit' : 'billOpen'}" data-id="${x.id}">
