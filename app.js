@@ -7,6 +7,8 @@ import './money.js';
 import './progress.js';
 
 const KEY = 'meridian.proto.v1'; // storage key kept from the prototype so existing data carries over
+const PREV = 'meridian.prev', RESCUE = 'meridian.rescue'; // automatic copy of yesterday / data that failed to open
+let loadFailed = false;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const todayKey = () => new Date().toLocaleDateString('en-CA');
@@ -147,7 +149,7 @@ function migrate(o) {
 
 let S = load(); store.S = S;
 function setS(s) { S = s; store.S = s; }
-const spentOn = (s, k) => s.tx.reduce((a, t) => a + (t.date === k && t.type !== 'income' ? t.amt : 0), 0);
+function spentOn(s, k) { return s.tx.reduce((a, t) => a + (t.date === k && t.type !== 'income' ? t.amt : 0), 0); }
 let editing = false, sheetView = null, form = {};
 const prevTw = {};
 
@@ -174,14 +176,26 @@ function rollDay(s) {
   s.today = { waterMl: 0, waterLog: [], steps: 0, workoutDone: false, mood: null, energy: null, counts: {} };
   s.day = todayKey();
 }
+// Saved data is never overwritten by a failed load: it's copied aside and saving is paused.
 function load() {
-  try {
-    const s = migrate(JSON.parse(localStorage.getItem(KEY)));
-    if (s) { if (s.day !== todayKey()) rollDay(s); return s; }
-  } catch (e) { /* fall through */ }
-  return sampleState(); // brand-new install: show the sample until setup is finished
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); } catch (e) { /* storage unavailable */ }
+  if (!raw) return sampleState(); // brand-new install: show the sample until setup is finished
+  let s = null;
+  try { s = migrate(JSON.parse(raw)); } catch (e) { console.error(e); }
+  if (s && s.day !== todayKey()) {
+    try { localStorage.setItem(PREV, raw); } catch (e) { /* full */ } // automatic copy of yesterday
+    try { rollDay(s); } catch (e) { console.error(e); s.day = todayKey(); } // keep the data even if archiving fails
+  }
+  if (s) return s;
+  try { localStorage.setItem(RESCUE, raw); } catch (e) { /* full */ }
+  loadFailed = true;
+  return sampleState();
 }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Storage is full — back up your data'); } };
+const save = () => {
+  if (loadFailed) return; // never write over data we couldn't read
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Storage is full — back up your data'); }
+};
 
 // ---------- units ----------
 // water is stored in ml; shown as cups (8 oz), bottles (your bottle size), oz or ml
@@ -625,6 +639,7 @@ function sheetHTML() {
       <div class="sheet-actions">${pendingBackup ? '<button class="btn primary" data-act="sharePending">Save backup file</button>' : '<button class="btn primary" data-act="backupNow">Back up now</button>'}</div>
       <h2 style="margin-top:26px;font-size:17px">Restore</h2><p class="sub" style="margin-top:-8px">Replaces what’s on this phone with a backup file.</p>
       <div class="field"><label for="rPass">Backup password (if it has one)</label><input id="rPass" type="password" autocomplete="off"></div>
+      ${localStorage.getItem(PREV) ? '<button class="ghost" style="margin-bottom:8px" data-act="restorePrev">Undo to the automatic copy from the start of today…</button>' : ''}
       <label class="btn soft press" style="width:100%">Choose backup file<input id="rFile" type="file" accept=".json,application/json" class="sr"></label>`;
   }
   return `${title('Not found')}<div class="sheet-actions"><button class="btn soft" data-act="closeSheet">Close</button></div>`;
@@ -723,7 +738,7 @@ async function restoreFrom(file) {
     }
     const s = migrate(data); if (!s) throw new Error('Backup file is damaged');
     if (s.day !== todayKey()) rollDay(s);
-    setS(s); save(); sheetView = null; closeSheet(); firstPaint = true; applyTheme(); render(); toast('Backup restored');
+    setS(s); loadFailed = false; save(); sheetView = null; closeSheet(); firstPaint = true; applyTheme(); render(); toast('Backup restored');
   } catch (e) { toast(e.message || 'Restore failed'); }
 }
 
@@ -771,11 +786,17 @@ const act = {
   habitDel(id) { const i = S.habits.findIndex((h) => h.id === id), [h] = S.habits.splice(i, 1); toast(`${h.name} deleted`, () => { S.habits.splice(i, 0, h); render(); refreshSheet(); }); },
   habitAdd(n) { if (!S.habits.some((h) => h.name === n)) S.habits.push({ id: uid(), name: n, done: false, streak: 0, best: 0 }); },
   backupNow() { backupNow(); return 'nr'; },
+  restorePrev(_, el) {
+    if (!armed(el, 'Tap again — replaces today’s changes with the automatic copy')) return 'nr';
+    try { const s = migrate(JSON.parse(localStorage.getItem(PREV))); if (!s) throw 0; if (s.day !== todayKey()) rollDay(s); setS(s); loadFailed = false; save(); sheetView = null; closeSheet(); firstPaint = true; applyTheme(); render(); toast('Restored'); }
+    catch (e) { toast('That copy couldn’t be opened'); }
+    return 'nr';
+  },
   sharePending() { sharePending(); return 'nr'; },
   eraseAll(_, el) {
     if (!armed(el, 'Tap again to erase everything on this phone')) return 'nr';
     try { localStorage.removeItem(KEY); localStorage.removeItem(WXKEY); } catch (e) { /* ignore */ }
-    setS(blankState()); sheetView = null; closeSheet(); firstPaint = true; applyTheme(); render(); startSetup();
+    setS(blankState()); loadFailed = false; sheetView = null; closeSheet(); firstPaint = true; applyTheme(); render(); startSetup();
     return 'nr';
   },
 };
@@ -859,8 +880,9 @@ document.querySelectorAll('.tab').forEach((t) => { t.onclick = () => goTab(t.dat
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (!S.theme) applyTheme(); });
 
 // minute tick: greeting, due/missed states and the day roll-over stay current while the app is open
-setInterval(() => { if (S.day !== todayKey()) { rollDay(S); render(); } else if (!sheetView) { if (tab === 'home') renderWidgets(); else renderPage(); } renderHeader(); }, 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.day !== todayKey()) rollDay(S); render(); renderWeather(); } });
+const safeRoll = () => { try { localStorage.setItem(PREV, JSON.stringify(S)); } catch (e) { /* full */ } try { rollDay(S); } catch (e) { console.error(e); S.day = todayKey(); } };
+setInterval(() => { if (S.day !== todayKey()) { safeRoll(); render(); } else if (!sheetView) { if (tab === 'home') renderWidgets(); else renderPage(); } renderHeader(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.day !== todayKey()) safeRoll(); render(); renderWeather(); } });
 
 // ---------- shared with section modules ----------
 Object.assign(api, {
@@ -874,7 +896,8 @@ Object.defineProperties(api, { form: { get: () => form }, view: { get: () => she
 applyTheme();
 render();
 renderWeather();
-if (!S.profile) startSetup();
+if (loadFailed) toast('Your data couldn’t be opened — it’s kept safe. Don’t start fresh; tell Claude.');
+else if (!S.profile) startSetup();
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
