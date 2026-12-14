@@ -5,6 +5,7 @@ import './health.js';
 import './calendar.js';
 import './money.js';
 import './progress.js';
+import './extras.js';
 
 const KEY = 'meridian.proto.v1'; // storage key kept from the prototype so existing data carries over
 const PREV = 'meridian.prev', RESCUE = 'meridian.rescue', SNAPS = 'meridian.snaps'; // + weekly automatic copies // automatic copy of yesterday / data that failed to open
@@ -78,7 +79,7 @@ const QUOTES = [
 ];
 
 // ---------- state ----------
-const LABELS = { food: 'Food', weather: 'Weather', today: 'Daily goals', next: 'Next up', meds: 'Medications', water: 'Hydration', move: 'Steps & workout', mood: 'Mood & energy', money: 'Spending', habits: 'Habits', quote: 'Daily quote' };
+const LABELS = { todo: 'To-do', quit: 'Quit counter', food: 'Food', weather: 'Weather', today: 'Daily goals', next: 'Next up', meds: 'Medications', water: 'Hydration', move: 'Steps & workout', mood: 'Mood & energy', money: 'Spending', habits: 'Habits', quote: 'Daily quote' };
 const SUGGESTED = ['Sunscreen', 'Brush & floss AM', 'Brush & floss PM', 'Stretch 10 min', 'Walk 30 min', 'Workout', 'Read 20 pages', '7+ hours sleep', 'Take vitamins', 'Make bed'];
 const label = (id) => (id.startsWith('t:') ? (S.trackers.find((t) => 't:' + t.id === id)?.name || 'Tracker') : LABELS[id]);
 const TCOLORS = ['teal', 'vio', 'amb', 'sky', 'rose'];
@@ -506,7 +507,7 @@ function render() { renderHeader(); if (tab === 'home') { renderHero(); renderWi
 const QA = [
   ['water', 'Water', I.drop, 'var(--sky)'], ['expense', 'Expense', I.wallet, 'var(--amb)'], ['meds', 'Medication', I.pill, 'var(--teal)'], ['habits', 'Habit', I.flame, 'var(--vio)'],
   ['event', 'Event', I.cal, 'var(--sky)'], ['steps', 'Steps', I.pulse, 'var(--teal)'], ['woStart', 'Workout', I.dumbbell, 'var(--teal)'], ['foodAdd', 'Food', I.food, 'var(--amb)'],
-  ['weightAdd', 'Weight', I.scale, 'var(--sky)'], ['income', 'Income', I.wallet, 'var(--teal)'], ['checkin', 'Check-in', I.face, 'var(--vio)'], ['addCard', 'Card', I.plusSq, 'var(--vio)'],
+  ['weightAdd', 'Weight', I.scale, 'var(--sky)'], ['income', 'Income', I.wallet, 'var(--teal)'], ['checkin', 'Check-in', I.face, 'var(--vio)'], ['todos', 'To-do', I.check, 'var(--sky)'], ['addCard', 'Card', I.plusSq, 'var(--vio)'],
 ];
 const back = (to) => `<button class="back press" data-act="sheet" data-arg="${to}">${I.back}Back</button>`;
 const title = (t, b) => `${b ? back(b) : ''}<h2 id="sheetTitle">${t}</h2>`;

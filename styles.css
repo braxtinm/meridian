@@ -347,3 +347,9 @@ label.btn{cursor:pointer;height:52px}
 .sw-tg{width:50px;height:30px;border-radius:15px;background:var(--line);position:relative;flex-shrink:0;transition:background .25s var(--ease)}
 .sw-tg i{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:var(--tx);transition:transform .25s var(--ease)}
 .sw-tg.on{background:var(--teal)}.sw-tg.on i{transform:translateX(20px);background:#fff}
+.todo{display:flex;align-items:center;gap:2px}
+.todo .list-row{flex:1;border-top:0}
+.todo + .todo{border-top:1px solid var(--line)}
+.todo.on b{text-decoration:line-through;opacity:.55}
+.quit{padding:6px 0 2px}.quit + .quit{border-top:1px solid var(--line);margin-top:8px;padding-top:12px}
+.quit .bar{margin:8px 0 2px}
